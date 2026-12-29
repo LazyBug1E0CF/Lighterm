@@ -12,7 +12,16 @@ import type {
 } from '../types';
 import { base64ToBytes, utf8ToBase64 } from '../utils/base64';
 import { DEFAULT_SHORTCUTS } from '../utils/shortcuts';
-import { hasBackendRuntime, invokeBackend, listenBackend, makeUuid, readLs, writeLs } from './ipc';
+import {
+  hasBackendRuntime,
+  invokeBackend,
+  isWebRuntime,
+  listenBackend,
+  makeUuid,
+  readLs,
+  writeLs,
+} from './ipc';
+import { useWebAuthStore } from './webTransport';
 
 const LS_HOSTS = 'lighterm:hosts';
 const LS_RECENT_HOSTS = 'lighterm:recent-hosts';
@@ -237,6 +246,14 @@ export interface ShellSessionRecord {
   shell?: string;
 }
 
+interface SshSessionOptions {
+  hostId?: string;
+  hostConfig?: HostConfig;
+  cols?: number;
+  rows?: number;
+  meta?: Record<string, unknown>;
+}
+
 export interface ShellStoreState {
   initialized: boolean;
   sessions: Record<string, ShellSessionRecord>;
@@ -260,6 +277,11 @@ export interface ShellStoreState {
   hostPaletteOpen: boolean;
   pluginManagerOpen: boolean;
   statusBannerError: string | null;
+}
+
+export function getSshStatus(state: ShellStoreState, sessionId: string): SessionStatus | undefined {
+  const info = state.sessions[sessionId]?.info;
+  return info?.kind === 'ssh' ? state.sessionStatuses[sessionId] ?? info.status : undefined;
 }
 
 export function createDefaultSettings(): AppSettings {
@@ -362,6 +384,7 @@ interface MockSession {
 }
 
 const mockSessions = new Map<string, MockSession>();
+const reconnectingSshSessions = new Set<string>();
 const outputSubscribers = new Map<string, Set<OutputSubscriber>>();
 const earlyOutputBuffer = new Map<string, string[]>();
 const everMountedSessions = new Set<string>();
@@ -376,6 +399,7 @@ const configReloadedListeners = new Set<ConfigReloadedListener>();
 const configMutatedListeners = new Set<ConfigMutatedListener>();
 
 let tauriListenersPromise: Promise<void> | null = null;
+let unsubscribeWebStatus: (() => void) | undefined;
 let initPromise: Promise<void> | null = null;
 
 function formatErrorMessage(err: unknown): string {
@@ -448,6 +472,22 @@ function dispatchExit(sessionId: string): void {
   }));
 }
 
+// WebSocket events are not replayed after a network interruption.
+async function checkMissedSshExits(): Promise<void> {
+  const state = useShellStore.getState();
+  const ids = state.sessionOrder.filter((id) => getSshStatus(state, id) === 'connected');
+  if (!ids.length) return;
+
+  const sessions = await invokeBackend<SessionInfo[]>('terminal_list').catch(() => null);
+  if (!Array.isArray(sessions)) return;
+  const connected = new Set(sessions.filter((s) => s.status === 'connected').map((s) => s.id));
+  for (const id of ids) {
+    if (!connected.has(id) && getSshStatus(useShellStore.getState(), id) === 'connected') {
+      dispatchExit(id);
+    }
+  }
+}
+
 async function ensureTauriListeners(): Promise<void> {
   if (!hasBackendRuntime()) return;
   if (tauriListenersPromise) return tauriListenersPromise;
@@ -460,13 +500,23 @@ async function ensureTauriListeners(): Promise<void> {
       listenBackend<{ sessionId: string; status: SessionStatus; message?: string }>(
         'terminal:status',
         (payload) => {
+          // The old channel can still report its final status while its replacement opens.
+          if (reconnectingSshSessions.has(payload.sessionId)) return;
           dispatchStatus(payload.sessionId, payload.status, payload.message);
         },
       ),
       listenBackend<{ sessionId: string; exitCode?: number }>('terminal:exit', (payload) => {
+        if (reconnectingSshSessions.has(payload.sessionId)) return;
         dispatchExit(payload.sessionId);
       }),
     ]);
+    if (isWebRuntime()) {
+      unsubscribeWebStatus = useWebAuthStore.subscribe((state, previous) => {
+        if (state.wsStatus === 'connected' && previous.wsStatus !== 'connected') {
+          void checkMissedSshExits();
+        }
+      });
+    }
   })().catch((err) => {
     tauriListenersPromise = null;
     throw err;
@@ -623,13 +673,36 @@ export class ShellService {
     }
   }
 
-  async createSshSession(params: {
-    hostId?: string;
-    hostConfig?: HostConfig;
-    cols?: number;
-    rows?: number;
-    meta?: Record<string, unknown>;
-  }): Promise<SessionInfo | null> {
+  createSshSession(params: SshSessionOptions): Promise<SessionInfo | null> {
+    return this.openSshSession(params);
+  }
+
+  async reconnectSshSession(sessionId: string): Promise<void> {
+    const state = useShellStore.getState();
+    const status = getSshStatus(state, sessionId);
+    if (status !== 'disconnected' && status !== 'error') return;
+
+    const { hostId, hostConfig } = state.sessions[sessionId];
+    reconnectingSshSessions.add(sessionId);
+    dispatchStatus(sessionId, 'connecting');
+    try {
+      await this.openSshSession(
+        {
+          hostId,
+          hostConfig: state.hosts.find((host) => host.id === hostId) ?? hostConfig,
+          ...state.sessionDimensions[sessionId],
+        },
+        sessionId,
+      );
+    } finally {
+      reconnectingSshSessions.delete(sessionId);
+    }
+  }
+
+  private async openSshSession(
+    params: SshSessionOptions,
+    previousId?: string,
+  ): Promise<SessionInfo | null> {
     const cols = params.cols ?? 100;
     const rows = params.rows ?? 30;
     try {
@@ -663,6 +736,17 @@ export class ShellService {
         };
       }
 
+      if (previousId && !reconnectingSshSessions.has(previousId)) {
+        // The pane was closed while SSH was connecting.
+        await this.closeSession(info.id);
+        return null;
+      }
+
+      // Only an exit or error can supersede the successful create response.
+      const earlyStatus = useShellStore.getState().sessionStatuses[info.id];
+      if (earlyStatus === 'disconnected' || earlyStatus === 'error') {
+        info = { ...info, status: earlyStatus };
+      }
       const record: ShellSessionRecord = {
         info,
         hostId: resolvedHost?.id ?? params.hostId,
@@ -670,15 +754,23 @@ export class ShellService {
       };
       useShellStore.setState((state) => ({
         sessions: { ...state.sessions, [info.id]: record },
-        sessionOrder: [...state.sessionOrder, info.id],
-        activeSessionId: info.id,
+        sessionOrder: previousId
+          ? state.sessionOrder.map((id) => (id === previousId ? info.id : id))
+          : [...state.sessionOrder, info.id],
+        activeSessionId:
+          previousId && state.activeSessionId !== previousId ? state.activeSessionId : info.id,
         sessionStatuses: { ...state.sessionStatuses, [info.id]: info.status },
         sessionDimensions: { ...state.sessionDimensions, [info.id]: { cols, rows } },
         statusBannerError: null,
       }));
 
-      sessionCreatedListeners.forEach((cb) => cb(record, params.meta));
-      activeSessionListeners.forEach((cb) => cb(info.id));
+      const meta = previousId ? { replaceSessionId: previousId } : params.meta;
+      sessionCreatedListeners.forEach((cb) => cb(record, meta));
+      if (previousId) {
+        void this.closeSession(previousId);
+      } else {
+        activeSessionListeners.forEach((cb) => cb(info.id));
+      }
 
       if (resolvedHost) {
         const isSaved = useShellStore.getState().hosts.some((h) => h.id === resolvedHost.id);
@@ -701,7 +793,11 @@ export class ShellService {
 
       return info;
     } catch (err) {
-      this.setBannerError(`SSH connection failed: ${formatErrorMessage(err)}`);
+      if (!previousId) {
+        this.setBannerError(`SSH connection failed: ${formatErrorMessage(err)}`);
+      } else if (reconnectingSshSessions.has(previousId)) {
+        dispatchStatus(previousId, 'error', formatErrorMessage(err));
+      }
       return null;
     }
   }
@@ -741,6 +837,9 @@ export class ShellService {
   }
 
   async writeSession(sessionId: string, dataBase64: string): Promise<void> {
+    const status = getSshStatus(useShellStore.getState(), sessionId);
+    if (status && status !== 'connected') return;
+
     let text = '';
     try {
       text = new TextDecoder().decode(base64ToBytes(dataBase64));
@@ -759,7 +858,18 @@ export class ShellService {
     if (!session) return;
 
     for (const ch of text) {
-      if (ch === '\r' || ch === '\n') {
+      const submit = ch === '\r' || ch === '\n';
+      if (
+        session.info.kind === 'ssh' &&
+        ((submit && /^(exit|logout)$/.test(session.lineBuffer.trim())) ||
+          (ch === '\x04' && !session.lineBuffer))
+      ) {
+        mockSessions.delete(sessionId);
+        dispatchOutput(sessionId, utf8ToBase64('\r\n'));
+        dispatchExit(sessionId);
+        return;
+      }
+      if (submit) {
         const line = session.lineBuffer;
         session.lineBuffer = '';
         handleMockCommand(session, line);
@@ -790,6 +900,8 @@ export class ShellService {
       sessionDimensions: { ...state.sessionDimensions, [sessionId]: { cols, rows } },
     }));
 
+    const status = getSshStatus(useShellStore.getState(), sessionId);
+    if (status && status !== 'connected') return;
     if (hasBackendRuntime()) {
       return invokeBackend<void>('terminal_resize', { sessionId, cols, rows });
     }
@@ -801,6 +913,7 @@ export class ShellService {
   }
 
   async closeSession(sessionId: string): Promise<void> {
+    reconnectingSshSessions.delete(sessionId);
     earlyOutputBuffer.delete(sessionId);
     historyChunks.delete(sessionId);
     everMountedSessions.delete(sessionId);
@@ -814,6 +927,9 @@ export class ShellService {
     let nextActiveId: string | null = null;
     useShellStore.setState((state) => {
       const { [sessionId]: _removed, ...restSessions } = state.sessions;
+      const { [sessionId]: _status, ...sessionStatuses } = state.sessionStatuses;
+      const { [sessionId]: _message, ...sessionMessages } = state.sessionMessages;
+      const { [sessionId]: _dimensions, ...sessionDimensions } = state.sessionDimensions;
       const nextOrder = state.sessionOrder.filter((id) => id !== sessionId);
       nextActiveId =
         state.activeSessionId === sessionId
@@ -821,6 +937,9 @@ export class ShellService {
           : state.activeSessionId;
       return {
         sessions: restSessions,
+        sessionStatuses,
+        sessionMessages,
+        sessionDimensions,
         sessionOrder: nextOrder,
         activeSessionId: nextActiveId,
       };
@@ -1317,8 +1436,11 @@ export class ShellService {
 
   resetForTesting(): void {
     tauriListenersPromise = null;
+    unsubscribeWebStatus?.();
+    unsubscribeWebStatus = undefined;
     initPromise = null;
     mockSessions.clear();
+    reconnectingSshSessions.clear();
     outputSubscribers.clear();
     earlyOutputBuffer.clear();
     everMountedSessions.clear();

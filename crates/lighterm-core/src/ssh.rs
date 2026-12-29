@@ -60,11 +60,14 @@ impl SshConnectionPool {
         &self,
         host: &HostConfig,
     ) -> CoreResult<Arc<client::Handle<SshClientHandler>>> {
-        if let Some(existing) = self.handles.lock().get(&host.id).cloned() {
-            if !existing.is_closed() {
-                return Ok(existing);
+        {
+            let mut handles = self.handles.lock();
+            if let Some(existing) = handles.get(&host.id) {
+                if !existing.is_closed() {
+                    return Ok(Arc::clone(existing));
+                }
+                handles.remove(&host.id);
             }
-            self.handles.lock().remove(&host.id);
         }
 
         let handle = connect_host(host).await?;
@@ -186,6 +189,10 @@ pub struct SshPtyHandle {
 }
 
 impl SshPtyHandle {
+    pub(crate) fn is_closed(&self) -> bool {
+        self.tx.is_closed()
+    }
+
     pub fn write(&self, data: &[u8]) -> CoreResult<()> {
         self.tx
             .send(SshPtyCommand::Write(data.to_vec()))
@@ -318,6 +325,7 @@ pub async fn spawn_ssh_pty(
             }
         }
 
+        rx.close();
         sink.on_terminal_status(&sid, SessionStatus::Disconnected, None);
         sink.on_terminal_exit(&sid, exit_code);
     });

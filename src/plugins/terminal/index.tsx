@@ -43,14 +43,17 @@ export const terminalPlugin = definePlugin({
     const service = new TerminalPluginService(shell, layout);
     ctx.provide('terminal:service', service);
 
+    const findSessionViewport = (sessionId: string) =>
+      layout
+        .findViewportsByType(TERMINAL_VIEWPORT_TYPE)
+        .find((vp) => vp.params?.sessionId === sessionId);
+
     const openViewportForSession = (
       sessionId: string,
       title: string,
       meta?: Record<string, unknown>,
     ) => {
-      const existing = layout
-        .findViewportsByType(TERMINAL_VIEWPORT_TYPE)
-        .find((vp) => String(vp.params?.sessionId ?? '') === sessionId);
+      const existing = findSessionViewport(sessionId);
       if (existing) {
         if (layout.getWorkspaceViewportIds().includes(existing.id)) {
           layout.setActiveViewport(existing.id);
@@ -123,15 +126,19 @@ export const terminalPlugin = definePlugin({
     }
 
     const unsubCreate = shell.onSessionCreated((record, meta) => {
-      if ((meta as { skipAutoViewport?: boolean } | undefined)?.skipAutoViewport) {
+      if (typeof meta?.replaceSessionId === 'string') {
+        const vp = findSessionViewport(meta.replaceSessionId);
+        if (vp) layout.updateViewportParams(vp.id, { sessionId: record.info.id });
+        else void shell.closeSession(record.info.id);
+        return;
+      }
+      if (meta?.skipAutoViewport) {
         return;
       }
       openViewportForSession(record.info.id, record.info.title, meta);
     });
     const unsubClose = shell.onSessionClosed((sessionId) => {
-      const vp = layout
-        .findViewportsByType(TERMINAL_VIEWPORT_TYPE)
-        .find((v) => String(v.params?.sessionId ?? '') === sessionId);
+      const vp = findSessionViewport(sessionId);
       if (vp) {
         layout.closeViewport(vp.id);
       }

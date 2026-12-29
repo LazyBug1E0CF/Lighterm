@@ -270,6 +270,43 @@ describe('Lighterm Web Runtime & Auth Transport', () => {
     expect(useWebAuthStore.getState().authenticated).toBe(false);
   });
 
+  it('recovers missed SSH exits when WebSocket delivery resumes without disconnecting live shells', async () => {
+    setWebBootstrap();
+    const socket = { readyState: 1, onopen: () => {}, close: vi.fn() };
+    vi.stubGlobal('WebSocket', Object.assign(vi.fn(() => socket), { OPEN: 1 }));
+    try {
+      const shells = ['live', 'exited', 'missing'].map((id) => ({
+        id,
+        kind: 'ssh',
+        title: id,
+        cols: 80,
+        rows: 24,
+        status: 'connected',
+        createdAt: 1,
+      }));
+      let created = 0;
+      globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input);
+        if (url.endsWith('/terminal_create_ssh')) return Response.json(shells[created++]);
+        if (url.endsWith('/terminal_list')) {
+          return Response.json([shells[0], { ...shells[1], status: 'disconnected' }]);
+        }
+        throw new Error('Unexpected RPC');
+      });
+      for (const { id } of shells) await shellService.createSshSession({ hostId: id });
+      socket.onopen();
+      await waitFor(() => {
+        expect(useShellStore.getState().sessionStatuses).toEqual({
+          live: 'connected',
+          exited: 'disconnected',
+          missing: 'disconnected',
+        });
+      });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('hides preview-only OAuth approval button in SyncSettingsPage during web mode', async () => {
     setWebBootstrap({ authRequired: false, authenticated: true });
 

@@ -568,20 +568,21 @@ impl server::Handler for TestSshServer {
         data: &[u8],
         session: &mut Session,
     ) -> Result<(), Self::Error> {
+        if data == b"exit\r" || data == b"\x04" {
+            session.exit_status_request(channel, 0)?;
+            session.eof(channel)?;
+            return session.close(channel);
+        }
+        if data == b"DROP_SSH" {
+            return Err(russh::Error::Disconnect);
+        }
         session.data(channel, data.to_vec())?;
         Ok(())
     }
 }
 
-#[tokio::test]
-async fn ssh_password_and_key_auth_roundtrip() {
+async fn start_test_ssh_server(expected_pubkey_openssh: String) -> HostConfig {
     let server_key = PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
-    let client_key = PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
-    let client_pem = client_key
-        .to_openssh(russh::keys::ssh_key::LineEnding::LF)
-        .unwrap()
-        .to_string();
-    let client_pub_openssh = client_key.public_key().to_openssh().unwrap();
 
     let mut srv_cfg = server::Config::default();
     srv_cfg.inactivity_timeout = Some(Duration::from_secs(30));
@@ -595,7 +596,7 @@ async fn ssh_password_and_key_auth_roundtrip() {
     let srv_template = TestSshServer {
         expected_user: "tester".to_string(),
         expected_password: "pw123".to_string(),
-        expected_pubkey_openssh: client_pub_openssh,
+        expected_pubkey_openssh,
     };
 
     tokio::spawn(async move {
@@ -609,12 +610,7 @@ async fn ssh_password_and_key_auth_roundtrip() {
         }
     });
 
-    let dir = tempdir().unwrap();
-    let core = LightermCore::with_data_dir(dir.path().to_path_buf()).unwrap();
-    let sink = Arc::new(RecordingSink::default());
-
-    // 1. Password auth + SSH PTY session echo
-    let pw_host = HostConfig {
+    HostConfig {
         id: "host-pw".to_string(),
         name: "Test PW".to_string(),
         group: "Test".to_string(),
@@ -628,8 +624,72 @@ async fn ssh_password_and_key_auth_roundtrip() {
         startup_command: None,
         color: None,
         updated_at: 0,
-    };
+    }
+}
 
+#[tokio::test]
+async fn ssh_reconnects_after_shell_exit_and_transport_loss() {
+    let host = start_test_ssh_server(String::new()).await;
+    let dir = tempdir().unwrap();
+    let core = LightermCore::with_data_dir(dir.path().to_path_buf()).unwrap();
+    let sink = Arc::new(RecordingSink::default());
+    let mut shell = core
+        .sessions
+        .create_ssh(&host, 90, 30, sink.clone())
+        .await
+        .unwrap();
+
+    for command in ["exit\r", "\x04", "DROP_SSH"] {
+        core.sessions
+            .write_base64(&shell.id, &BASE64.encode(command))
+            .unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !sink.exits.lock().contains_key(&shell.id) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("missing terminal exit");
+        assert!(sink
+            .statuses
+            .lock()
+            .contains(&(shell.id.clone(), SessionStatus::Disconnected)));
+        assert_eq!(
+            core.sessions.list_sessions()[0].status,
+            SessionStatus::Disconnected
+        );
+
+        let previous_id = shell.id;
+        shell = core
+            .sessions
+            .create_ssh(&host, 90, 30, sink.clone())
+            .await
+            .unwrap();
+        core.sessions.close(&previous_id).unwrap();
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !sink.output_text(&shell.id).contains("WELCOME_SSH") {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("reconnected SSH shell did not produce output");
+    }
+    core.sessions.close(&shell.id).unwrap();
+}
+
+#[tokio::test]
+async fn ssh_password_and_key_auth_roundtrip() {
+    let client_key = PrivateKey::random(&mut rand::rng(), russh::keys::Algorithm::Ed25519).unwrap();
+    let client_pem = client_key
+        .to_openssh(russh::keys::ssh_key::LineEnding::LF)
+        .unwrap()
+        .to_string();
+    let pw_host = start_test_ssh_server(client_key.public_key().to_openssh().unwrap()).await;
+    let dir = tempdir().unwrap();
+    let core = LightermCore::with_data_dir(dir.path().to_path_buf()).unwrap();
+    let sink = Arc::new(RecordingSink::default());
+
+    // 1. Password auth + SSH PTY session echo
     let sess = core.sessions.create_ssh(&pw_host, 90, 30, sink.clone()).await.unwrap();
     assert_eq!(sess.kind, SessionKind::Ssh);
     core.sessions
@@ -660,8 +720,8 @@ async fn ssh_password_and_key_auth_roundtrip() {
         id: "host-key".to_string(),
         name: "Test Key".to_string(),
         group: "Test".to_string(),
-        host: addr.ip().to_string(),
-        port: addr.port(),
+        host: pw_host.host.clone(),
+        port: pw_host.port,
         username: "tester".to_string(),
         auth: AuthMethod::PrivateKey {
             key_path: Some(key_file.to_string_lossy().into_owned()),

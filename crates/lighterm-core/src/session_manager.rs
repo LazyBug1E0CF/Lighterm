@@ -151,7 +151,13 @@ impl SessionManager {
         self.sessions
             .lock()
             .values()
-            .map(|e| e.info.clone())
+            .map(|entry| {
+                let mut info = entry.info.clone();
+                if matches!(&entry.handle, ActiveSessionHandle::Ssh(ssh) if ssh.is_closed()) {
+                    info.status = SessionStatus::Disconnected;
+                }
+                info
+            })
             .collect()
     }
 }

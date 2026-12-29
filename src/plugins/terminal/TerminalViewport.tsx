@@ -14,7 +14,7 @@ import {
   Rows2,
   Trash2,
 } from 'lucide-react';
-import { shellService, useShellStore } from '../../core/shellService';
+import { getSshStatus, shellService, useShellStore } from '../../core/shellService';
 import { useKernel } from '../../kernel/KernelContext';
 import type { ViewportComponentProps } from '../../kernel/types';
 import { layoutService } from '../../layout/layoutStore';
@@ -31,6 +31,7 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
   const kernel = useKernel();
   const sessionId = String(viewport.params?.sessionId ?? '');
   const settings = useShellStore((s) => s.settings);
+  const sshStatus = useShellStore((s) => getSshStatus(s, sessionId));
   const statusMsg = useShellStore((s) => s.sessionMessages[sessionId]);
   const searchSignal = useTerminalPluginStore((s) => s.searchSignal);
 
@@ -150,6 +151,15 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== 'keydown') return true;
       const sc = settingsRef.current.shortcuts;
+
+      if (!e.isComposing && matchesShortcut(e, 'Enter')) {
+        const status = getSshStatus(useShellStore.getState(), sessionId);
+        if (status && status !== 'connected') {
+          e.preventDefault();
+          if (!e.repeat && status !== 'connecting') void shellService.reconnectSshSession(sessionId);
+          return false;
+        }
+      }
 
       if (e.ctrlKey && e.shiftKey && e.key.toUpperCase() === 'C' && term.hasSelection()) {
         void navigator.clipboard?.writeText(term.getSelection());
@@ -426,6 +436,19 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
 
       {/* Terminal Canvas Host */}
       <div ref={containerRef} className="flex-1 min-h-0 min-w-0 overflow-hidden" />
+
+      {sshStatus && sshStatus !== 'connected' && (
+        <div
+          role="status"
+          onMouseDown={(event) => {
+            event.preventDefault();
+            termRef.current?.focus();
+          }}
+          className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-center text-sm text-[var(--accent)]"
+        >
+          {sshStatus === 'connecting' ? '正在恢复连接…' : '按 Enter 恢复连接'}
+        </div>
+      )}
 
       {/* Context Menu */}
       {contextMenu && (

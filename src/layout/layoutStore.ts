@@ -416,6 +416,19 @@ export class LayoutService {
     });
   }
 
+  updateViewportParams(viewportId: string, params: Record<string, unknown>): void {
+    useLayoutStore.setState((state) => {
+      const vp = state.viewports[viewportId];
+      if (!vp) return state;
+      return {
+        viewports: {
+          ...state.viewports,
+          [viewportId]: { ...vp, params: { ...vp.params, ...params } },
+        },
+      };
+    });
+  }
+
   createWorkspace(name?: string): WorkspaceState {
     workspaceSeq += 1;
     const cleanName = name?.trim() || `Workspace ${workspaceSeq}`;
