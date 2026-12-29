@@ -1017,7 +1017,7 @@ pub async fn updater_install(
     {
         let exit_app = app.clone();
         tauri::async_runtime::spawn(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
             exit_app.exit(0);
         });
     }

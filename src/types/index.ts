@@ -234,6 +234,7 @@ export interface ThemePreset {
 
 export interface UpdatePreferences {
   autoCheck: boolean;
+  autoDownload: boolean;
   skippedVersion?: string | null;
   lastCheckedAt?: number | null;
 }
@@ -266,6 +267,7 @@ export interface UpdateCheckResult {
   isSkipped: boolean;
   skippedVersion?: string | null;
   autoCheck: boolean;
+  autoDownload: boolean;
   checkedAt: number;
   releases: ReleaseNoteEntry[];
   asset?: UpdateAssetInfo | null;

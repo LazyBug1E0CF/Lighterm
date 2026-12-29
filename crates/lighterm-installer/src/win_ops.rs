@@ -1,19 +1,25 @@
 use std::borrow::Cow;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
-use std::os::windows::ffi::OsStrExt;
+use std::io::{self, Write};
+use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use serde::{Deserialize, Serialize};
-use windows::core::{HSTRING, PCWSTR};
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::core::{Owned, HSTRING, PCWSTR, PWSTR};
+use windows::Win32::Foundation::{
+    ERROR_INVALID_PARAMETER, LPARAM, WAIT_FAILED, WAIT_OBJECT_0, WAIT_TIMEOUT, WPARAM,
+};
 use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER,
     COINIT_APARTMENTTHREADED,
+};
+use windows::Win32::System::Threading::{
+    OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_NAME_WIN32,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
 };
 use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -22,23 +28,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use winreg::enums::{RegType, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE};
 use winreg::{RegKey, RegValue};
 
+pub use crate::config::InstallManifest;
 use crate::config::{
-    append_to_user_path, remove_from_user_path, InstallOptions, APP_EXE_NAME, APP_NAME,
-    APP_VERSION, MANIFEST_FILE_NAME, UNINSTALL_EXE_NAME,
+    append_to_user_path, remove_from_user_path, resolve_existing_install_options, InstallOptions,
+    APP_EXE_NAME, APP_NAME, APP_VERSION, MANIFEST_FILE_NAME, UNINSTALL_EXE_NAME,
 };
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const UNINSTALL_REG_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Lighterm";
 const DIR_SHELL_SUBKEY: &str = r"Software\Classes\Directory\shell\Lighterm";
 const DIR_BG_SHELL_SUBKEY: &str = r"Software\Classes\Directory\Background\shell\Lighterm";
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InstallManifest {
-    pub version: String,
-    pub install_dir: String,
-    pub options: InstallOptions,
-}
 
 fn to_wide_null(s: &OsStr) -> Vec<u16> {
     s.encode_wide().chain(std::iter::once(0)).collect()
@@ -84,28 +83,168 @@ pub fn get_free_disk_bytes(path: &Path) -> Result<u64, String> {
             None,
             None,
         )
-        .map_err(|e| format!("Failed querying disk free space for '{}': {e}", probe.display()))?;
+        .map_err(|e| {
+            format!(
+                "Failed querying disk free space for '{}': {e}",
+                probe.display()
+            )
+        })?;
     }
     Ok(free_bytes)
 }
 
-/// Terminates any locked running `lighterm.exe` before replacing or removing it.
-pub fn stop_running_lighterm(target_exe: &Path) {
-    if target_exe.exists() {
-        let writable = OpenOptions::new().write(true).open(target_exe).is_ok();
-        if writable {
-            return;
-        }
+fn wait_for_process_exit(target_exe: &Path, pid: u32, timeout_ms: u32) -> Result<(), String> {
+    if pid == 0 || pid == std::process::id() {
+        return Err(format!("Invalid --wait-pid: {pid}"));
     }
 
-    let _ = Command::new("taskkill")
-        .args(["/F", "/IM", APP_EXE_NAME])
-        .creation_flags(CREATE_NO_WINDOW)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
-    std::thread::sleep(Duration::from_millis(250));
+    // Query and wait on the same handle so a recycled PID cannot change the target.
+    let rights = PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_SYNCHRONIZE;
+    let process = match unsafe { OpenProcess(rights, false, pid) } {
+        Ok(handle) => unsafe { Owned::new(handle) },
+        // The application may have exited before the installer started.
+        Err(err) if err.code() == ERROR_INVALID_PARAMETER.to_hresult() => return Ok(()),
+        Err(err) => return Err(format!("Cannot open process {pid}: {err}")),
+    };
+
+    let mut image = vec![0u16; 32_768];
+    let mut len = image.len() as u32;
+    let query = unsafe {
+        QueryFullProcessImageNameW(
+            *process,
+            PROCESS_NAME_WIN32,
+            PWSTR(image.as_mut_ptr()),
+            &mut len,
+        )
+    };
+    if let Err(err) = query {
+        if unsafe { WaitForSingleObject(*process, 0) } == WAIT_OBJECT_0 {
+            return Ok(());
+        }
+        return Err(format!("Cannot identify process {pid}: {err}"));
+    }
+    let image = PathBuf::from(OsString::from_wide(&image[..len as usize]));
+    let actual = image
+        .canonicalize()
+        .map_err(|e| format!("Cannot resolve process {pid}: {e}"))?;
+    let expected = target_exe
+        .canonicalize()
+        .map_err(|e| format!("Cannot resolve '{}': {e}", target_exe.display()))?;
+    if actual != expected {
+        return Err(format!(
+            "Process {pid} does not match '{}'",
+            target_exe.display()
+        ));
+    }
+
+    match unsafe { WaitForSingleObject(*process, timeout_ms) } {
+        WAIT_OBJECT_0 => Ok(()),
+        WAIT_TIMEOUT => Err(format!(
+            "Timed out waiting for Lighterm (PID {pid}) to exit"
+        )),
+        WAIT_FAILED => Err(format!(
+            "Cannot wait for process {pid}: {}",
+            io::Error::last_os_error()
+        )),
+        other => Err(format!(
+            "Unexpected wait result for process {pid}: {other:?}"
+        )),
+    }
+}
+
+/// Wait for a safe install or uninstall without terminating any running process.
+pub fn wait_for_target_release(target_exe: &Path, wait_pid: Option<u32>) -> Result<(), String> {
+    if let Some(pid) = wait_pid {
+        wait_for_process_exit(target_exe, pid, 6_000)?;
+    }
+
+    // Other instances can keep the executable locked after the initiating process exits.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match OpenOptions::new().write(true).open(target_exe) {
+            Ok(_) => return Ok(()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(err)
+                if Instant::now() < deadline
+                    && (err.kind() == io::ErrorKind::PermissionDenied
+                        || matches!(err.raw_os_error(), Some(32 | 33))) =>
+            {
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(err) => {
+                return Err(format!(
+                    "Cannot modify '{}'. Close Lighterm instances using this installation and retry. {err}",
+                    target_exe.display()
+                ));
+            }
+        }
+    }
+}
+
+/// Queries `HKCU\...\Uninstall\Lighterm\InstallLocation` if previously installed.
+pub fn query_installed_dir_from_registry() -> Option<PathBuf> {
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let key = hkcu.open_subkey(UNINSTALL_REG_SUBKEY).ok()?;
+    let loc: String = key.get_value("InstallLocation").ok()?;
+    let trimmed = loc.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(trimmed))
+    }
+}
+
+/// Infers installation integration options from system shortcuts, PATH, and Explorer registry keys
+/// when an existing installation lacks `install-manifest.json`.
+pub fn probe_system_install_options(install_dir: &Path) -> InstallOptions {
+    let install_dir_str = install_dir.to_string_lossy().into_owned();
+    let has_existing_install =
+        install_dir.join(APP_EXE_NAME).exists() || query_installed_dir_from_registry().is_some();
+    if !has_existing_install {
+        return InstallOptions {
+            install_dir: install_dir_str,
+            ..InstallOptions::default()
+        };
+    }
+
+    let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+    let add_to_path = hkcu
+        .open_subkey_with_flags("Environment", KEY_READ)
+        .ok()
+        .and_then(|env_key| env_key.get_raw_value("Path").ok())
+        .map(|val| {
+            let existing = decode_utf16_reg_bytes(&val.bytes);
+            append_to_user_path(&existing, &install_dir_str).is_none()
+        })
+        .unwrap_or(false);
+
+    let context_menu = hkcu.open_subkey(DIR_SHELL_SUBKEY).is_ok();
+
+    InstallOptions {
+        install_dir: install_dir_str,
+        desktop_shortcut: desktop_shortcut_path().is_some_and(|p| p.exists()),
+        start_menu_shortcut: start_menu_shortcut_path().is_some_and(|p| p.exists()),
+        add_to_path,
+        context_menu,
+    }
+}
+
+/// Loads preserved installation options from `install-manifest.json` or system probes.
+pub fn load_existing_install_options(cli_dir: Option<&str>) -> InstallOptions {
+    let reg_dir = query_installed_dir_from_registry();
+    resolve_existing_install_options(cli_dir, reg_dir.as_deref(), probe_system_install_options)
+}
+
+/// Appends a diagnostic line to `%TEMP%\lighterm-silent-update.log` on silent install errors.
+pub fn append_silent_update_log(message: &str) {
+    let log_path = std::env::temp_dir().join("lighterm-silent-update.log");
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(log_path) {
+        let _ = writeln!(file, "[{ts}] {message}");
+    }
 }
 
 fn create_shortcut(
@@ -115,8 +254,12 @@ fn create_shortcut(
     description: &str,
 ) -> Result<(), String> {
     if let Some(parent) = lnk_path.parent() {
-        fs::create_dir_all(parent)
-            .map_err(|e| format!("Failed creating shortcut folder '{}': {e}", parent.display()))?;
+        fs::create_dir_all(parent).map_err(|e| {
+            format!(
+                "Failed creating shortcut folder '{}': {e}",
+                parent.display()
+            )
+        })?;
     }
 
     unsafe {
@@ -267,7 +410,10 @@ fn write_uninstall_registry(
     let exe_str = target_exe.to_string_lossy().into_owned();
     let dir_str = install_dir.to_string_lossy().into_owned();
     let uninstall_str = format!("\"{}\" --uninstall", uninstall_exe.to_string_lossy());
-    let quiet_str = format!("\"{}\" --uninstall --silent", uninstall_exe.to_string_lossy());
+    let quiet_str = format!(
+        "\"{}\" --uninstall --silent",
+        uninstall_exe.to_string_lossy()
+    );
     let estimated_kb = ((uncompressed_bytes / 1024).max(1)) as u32;
 
     key.set_value("DisplayName", &APP_NAME)
@@ -329,7 +475,12 @@ pub fn apply_install_integrations(
         set_context_menu_entries(&target_exe, options.context_menu)?;
 
         on_progress(0.95, "正在注册 Windows 卸载信息...");
-        write_uninstall_registry(&install_dir, &target_exe, &uninstall_exe, uncompressed_bytes)?;
+        write_uninstall_registry(
+            &install_dir,
+            &target_exe,
+            &uninstall_exe,
+            uncompressed_bytes,
+        )?;
     }
 
     let manifest = InstallManifest {
@@ -377,12 +528,13 @@ pub fn run_uninstall(
     install_dir: &Path,
     purge_user_data: bool,
     touch_system_integration: bool,
+    wait_pid: Option<u32>,
     on_progress: &mut dyn FnMut(f64, &str),
 ) -> Result<(), String> {
     let target_exe = install_dir.join(APP_EXE_NAME);
 
-    on_progress(0.15, "正在检查并关闭运行中的 Lighterm...");
-    stop_running_lighterm(&target_exe);
+    on_progress(0.15, "正在检查目标程序是否已退出...");
+    wait_for_target_release(&target_exe, wait_pid)?;
 
     on_progress(0.40, "正在移除应用程序文件...");
     if target_exe.exists() {
@@ -454,9 +606,8 @@ pub fn schedule_self_delete_if_inside(install_dir: &Path) {
 
     let exe_str = current_exe.to_string_lossy();
     let dir_str = install_dir.to_string_lossy();
-    let cmd_script = format!(
-        "ping 127.0.0.1 -n 2 > nul & del /f /q \"{exe_str}\" & rmdir \"{dir_str}\""
-    );
+    let cmd_script =
+        format!("ping 127.0.0.1 -n 2 > nul & del /f /q \"{exe_str}\" & rmdir \"{dir_str}\"");
 
     let _ = Command::new("cmd.exe")
         .args(["/C", &cmd_script])
@@ -478,4 +629,72 @@ pub fn launch_installed_app(install_dir: &Path) -> Result<(), String> {
         .spawn()
         .map_err(|e| format!("Failed launching '{}': {e}", exe_path.display()))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wait_pid_leaves_other_instances_running() {
+        // The test executable doubles as a harmless app that exits when its stdin closes.
+        const CHILD: &str = "LIGHTERM_TEST_WAIT_FOR_STDIN";
+        if std::env::var_os(CHILD).is_some() {
+            io::copy(&mut io::stdin(), &mut io::sink()).unwrap();
+            return;
+        }
+        let root = std::env::temp_dir().join(format!("lighterm-instances-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let copy_app = |folder: &str| {
+            let dir = root.join(folder);
+            fs::create_dir(&dir).unwrap();
+            let path = dir.join(APP_EXE_NAME);
+            fs::copy(std::env::current_exe().unwrap(), &path).unwrap();
+            path
+        };
+        let start = |path: &Path| {
+            Command::new(path)
+                .args([
+                    "--exact",
+                    "win_ops::tests::wait_pid_leaves_other_instances_running",
+                ])
+                .env(CHILD, "1")
+                .creation_flags(CREATE_NO_WINDOW)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .spawn()
+                .unwrap()
+        };
+        let target = copy_app("安装 A");
+        let other_path = copy_app("B");
+        let mut caller = start(&target);
+        let mut sibling = start(&target);
+        let mut other = start(&other_path);
+
+        let wrong_pid = wait_for_target_release(&target, Some(other.id())).unwrap_err();
+        assert!(wrong_pid.contains("does not match"), "{wrong_pid}");
+        let timeout = wait_for_process_exit(&target, caller.id(), 0).unwrap_err();
+        assert!(timeout.contains("Timed out"), "{timeout}");
+        assert!(caller.try_wait().unwrap().is_none());
+
+        // The caller exits, but the second process using the same file still blocks replacement.
+        drop(caller.stdin.take());
+        wait_for_process_exit(&target, caller.id(), 6_000).unwrap();
+        assert!(caller.wait().unwrap().success());
+        // A manual uninstall has no PID. It must also leave the active installation alone.
+        let install_dir = target.parent().unwrap();
+        let result = run_uninstall(install_dir, false, false, None, &mut |_, _| {});
+        assert!(result.is_err());
+        assert!(target.is_file());
+        assert!(sibling.try_wait().unwrap().is_none());
+
+        drop(sibling.stdin.take());
+        wait_for_target_release(&target, Some(sibling.id())).unwrap();
+        assert!(sibling.wait().unwrap().success());
+        wait_for_target_release(&target, Some(caller.id())).unwrap();
+        assert!(other.try_wait().unwrap().is_none());
+        drop(other.stdin.take());
+        assert!(other.wait().unwrap().success());
+        fs::remove_dir_all(root).unwrap();
+    }
 }

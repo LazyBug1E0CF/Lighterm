@@ -349,6 +349,8 @@ fn default_true() -> bool {
 pub struct UpdatePreferences {
     #[serde(default = "default_true")]
     pub auto_check: bool,
+    #[serde(default)]
+    pub auto_download: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skipped_version: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -359,6 +361,7 @@ impl Default for UpdatePreferences {
     fn default() -> Self {
         Self {
             auto_check: true,
+            auto_download: false,
             skipped_version: None,
             last_checked_at: None,
         }

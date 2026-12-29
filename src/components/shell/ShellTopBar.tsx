@@ -45,6 +45,7 @@ export const ShellTopBar: React.FC = () => {
   const activePluginsCount = pluginStatuses.filter((p) => p.active).length;
   const updateResult = useUpdateStore((s) => s.result);
   const updateDownloadStatus = useUpdateStore((s) => s.downloadStatus);
+  const updateProgress = useUpdateStore((s) => s.progress);
   const showUpdateIcon = Boolean(
     updateResult?.hasUpdate &&
       (!updateResult.isSkipped ||
@@ -220,9 +221,22 @@ export const ShellTopBar: React.FC = () => {
             data-no-window-drag="true"
             onClick={() => updateService.openModal()}
             aria-label={`Update available: v${updateResult.latestVersion}`}
-            title={`Update available: v${updateResult.latestVersion} (${updateResult.releases.length} ${
-              updateResult.releases.length === 1 ? 'release' : 'releases'
-            })`}
+            title={
+              updateDownloadStatus === 'ready'
+                ? `Update v${updateResult.latestVersion} ready to install — click to review`
+                : updateDownloadStatus === 'downloading'
+                  ? `Downloading update v${updateResult.latestVersion} (${Math.max(
+                      0,
+                      Math.min(100, updateProgress?.progressPercent ?? 0),
+                    )}%)`
+                  : updateDownloadStatus === 'verifying'
+                    ? `Verifying update v${updateResult.latestVersion}...`
+                    : updateDownloadStatus === 'restarting'
+                      ? `Installing update v${updateResult.latestVersion}...`
+                      : `Update available: v${updateResult.latestVersion} (${updateResult.releases.length} ${
+                          updateResult.releases.length === 1 ? 'release' : 'releases'
+                        })`
+            }
             className="relative w-6 h-6 rounded-md border border-[var(--success)]/45 bg-[var(--success)]/15 text-[var(--success)] hover:bg-[var(--success)]/25 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
           >
             <ArrowUpCircle className="w-3.5 h-3.5" />

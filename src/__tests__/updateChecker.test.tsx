@@ -4,6 +4,7 @@ import { SettingsModal } from '../components/settings/SettingsModal';
 import { ShellTopBar } from '../components/shell/ShellTopBar';
 import { UpdateModal } from '../components/shell/UpdateModal';
 import { useShellStore } from '../core/shellService';
+import { windowControls } from '../core/windowControls';
 import {
   PERIODIC_UPDATE_CHECK_INTERVAL_MS,
   STARTUP_UPDATE_CHECK_DELAY_MS,
@@ -44,6 +45,7 @@ function makeUpdateResult(overrides?: Partial<UpdateCheckResult>): UpdateCheckRe
     isSkipped: false,
     skippedVersion: null,
     autoCheck: true,
+    autoDownload: false,
     checkedAt: 1_764_000_000_000,
     releases: [
       {
@@ -122,6 +124,7 @@ describe('GitHub Release Update Checker UI & Flows', () => {
   it('shows Scheme A update icon next to Lighterm title, opens aggregated modal, and handles Cancel vs Skip This Version', async () => {
     let savedPrefs: UpdatePreferences = {
       autoCheck: true,
+      autoDownload: false,
       skippedVersion: null,
       lastCheckedAt: null,
     };
@@ -195,7 +198,7 @@ describe('GitHub Release Update Checker UI & Flows', () => {
 
     mockInvoke.mockImplementation(async (cmd: string) => {
       if (cmd === 'updater_get_state') {
-        return { autoCheck: true, skippedVersion: null, lastCheckedAt: null };
+        return { autoCheck: true, autoDownload: false, skippedVersion: null, lastCheckedAt: null };
       }
       if (cmd === 'updater_check') {
         return makeUpdateResult();
@@ -323,6 +326,7 @@ describe('GitHub Release Update Checker UI & Flows', () => {
     });
 
     expect(await within(dialog).findByText(/SHA-256 checksum verified/i)).toBeTruthy();
+    windowControls.setPlatformForTesting('windows');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Install & Restart' }));
 
     await waitFor(() => {
@@ -330,12 +334,34 @@ describe('GitHub Release Update Checker UI & Flows', () => {
         filePath:
           'C:\\Users\\test\\AppData\\Roaming\\lighterm\\updates\\0.3.1\\Lighterm-Setup-0.3.1-x64.exe',
       });
+      expect(useUpdateStore.getState().downloadStatus).toBe('restarting');
+    });
+
+    expect(
+      within(dialog).getByText(/Installing v0\.3\.1 in the background and restarting Lighterm/i),
+    ).toBeTruthy();
+    expect(within(dialog).queryByRole('button', { name: 'Reload Now' })).toBeNull();
+    const installingBtn = within(dialog).getByRole('button', { name: 'Installing...' }) as HTMLButtonElement;
+    expect(installingBtn.disabled).toBe(true);
+    fireEvent.click(installingBtn);
+    expect(mockInvoke.mock.calls.filter((c) => c[0] === 'updater_install')).toHaveLength(1);
+
+    // Non-Windows desktop returns to 'ready' after launching external installer
+    windowControls.setPlatformForTesting('macos');
+    act(() => {
+      useUpdateStore.setState({ downloadStatus: 'ready' });
+    });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Install & Restart' }));
+    await waitFor(() => {
+      expect(mockInvoke.mock.calls.filter((c) => c[0] === 'updater_install')).toHaveLength(2);
+      expect(useUpdateStore.getState().downloadStatus).toBe('ready');
     });
   });
 
   it('supports Settings -> Updates manual check, auto-check toggle, and resetting skipped version', async () => {
     let savedPrefs: UpdatePreferences = {
       autoCheck: true,
+      autoDownload: false,
       skippedVersion: '0.3.1',
       lastCheckedAt: 1_764_000_000_000,
     };
@@ -349,6 +375,7 @@ describe('GitHub Release Update Checker UI & Flows', () => {
       if (cmd === 'updater_check') {
         return makeUpdateResult({
           autoCheck: savedPrefs.autoCheck,
+          autoDownload: savedPrefs.autoDownload,
           skippedVersion: savedPrefs.skippedVersion,
           isSkipped: savedPrefs.skippedVersion === '0.3.1',
         });
@@ -383,14 +410,21 @@ describe('GitHub Release Update Checker UI & Flows', () => {
       expect(screen.getByLabelText('Update available: v0.3.1')).toBeTruthy();
     });
 
-    // Toggle auto-check off
+    // Toggle auto-check off -> subordinate auto-download checkbox becomes disabled
     const autoCheckBox = within(settingsDialog).getByLabelText(
       'Check for updates automatically',
     ) as HTMLInputElement;
+    const autoDownloadBox = within(settingsDialog).getByLabelText(
+      'Download updates automatically',
+    ) as HTMLInputElement;
     expect(autoCheckBox.checked).toBe(true);
+    expect(autoDownloadBox.checked).toBe(false);
+    expect(autoDownloadBox.disabled).toBe(false);
+
     fireEvent.click(autoCheckBox);
     await waitFor(() => {
       expect(savedPrefs.autoCheck).toBe(false);
+      expect(autoDownloadBox.disabled).toBe(true);
     });
   });
 
@@ -399,7 +433,7 @@ describe('GitHub Release Update Checker UI & Flows', () => {
 
     mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
       if (cmd === 'updater_get_state') {
-        return { autoCheck: true, skippedVersion: null, lastCheckedAt: null };
+        return { autoCheck: true, autoDownload: false, skippedVersion: null, lastCheckedAt: null };
       }
       if (cmd === 'updater_save_preferences') {
         return args?.preferences as UpdatePreferences;
@@ -462,7 +496,12 @@ describe('GitHub Release Update Checker UI & Flows', () => {
         rpcCalls.push(cmd);
         if (cmd === 'updater_get_state') {
           return new Response(
-            JSON.stringify({ autoCheck: true, skippedVersion: null, lastCheckedAt: null }),
+            JSON.stringify({
+              autoCheck: true,
+              autoDownload: false,
+              skippedVersion: null,
+              lastCheckedAt: null,
+            }),
             { status: 200 },
           );
         }
@@ -589,5 +628,227 @@ describe('GitHub Release Update Checker UI & Flows', () => {
     });
     expect(healthCallCount).toBe(2);
     expect(reloadSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('auto-downloads unskipped updates once when autoCheck and autoDownload are enabled and shows ready state', async () => {
+    let downloadCalls = 0;
+
+    mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'updater_get_state') {
+        return {
+          autoCheck: true,
+          autoDownload: true,
+          skippedVersion: null,
+          lastCheckedAt: null,
+        } satisfies UpdatePreferences;
+      }
+      if (cmd === 'updater_check') {
+        return makeUpdateResult({ autoCheck: true, autoDownload: true });
+      }
+      if (cmd === 'updater_download') {
+        downloadCalls += 1;
+        return {
+          downloadId: String(args?.downloadId ?? 'upd-auto-1'),
+          version: '0.3.1',
+          assetName: 'Lighterm-Setup-0.3.1-x64.exe',
+          filePath: 'C:\\Users\\test\\AppData\\Local\\Lighterm\\updates\\0.3.1\\Lighterm-Setup-0.3.1-x64.exe',
+          sizeBytes: 18_400_000,
+          sha256: 'c'.repeat(64),
+          sha256Verified: true,
+        } satisfies DownloadedUpdate;
+      }
+      return null;
+    });
+
+    await updateService.initialize();
+    await act(async () => {
+      await updateService.checkForUpdates({ manual: false });
+    });
+
+    await waitFor(() => {
+      expect(downloadCalls).toBe(1);
+      expect(useUpdateStore.getState().downloadStatus).toBe('ready');
+    });
+
+    // Subsequent check for the same version must NOT trigger a duplicate background download
+    await act(async () => {
+      await updateService.checkForUpdates({ manual: false });
+    });
+    expect(downloadCalls).toBe(1);
+
+    act(() => {
+      useShellStore.setState({ settingsModalOpen: true, settingsActiveTab: 'updates' });
+    });
+
+    render(
+      <KernelProvider kernel={pluginKernel}>
+        <ShellTopBar />
+        <SettingsModal />
+        <UpdateModal />
+      </KernelProvider>,
+    );
+
+    const settingsDialog = screen.getByRole('dialog', { name: 'Settings' });
+    expect(within(settingsDialog).getByText('Ready to install')).toBeTruthy();
+
+    // Opening UpdateModal from Settings immediately shows Install & Restart
+    fireEvent.click(within(settingsDialog).getByRole('button', { name: 'View Update Details' }));
+    const updateDialog = await screen.findByRole('dialog', { name: 'Update Available' });
+    expect(within(updateDialog).getByRole('button', { name: 'Install & Restart' })).toBeTruthy();
+  });
+
+  it('starts download when enabling autoDownload with an existing update, hides icon on skip, and ignores skipped versions', async () => {
+    let savedPrefs: UpdatePreferences = {
+      autoCheck: true,
+      autoDownload: false,
+      skippedVersion: null,
+      lastCheckedAt: null,
+    };
+    let downloadCalls = 0;
+
+    mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'updater_get_state') return savedPrefs;
+      if (cmd === 'updater_save_preferences') {
+        savedPrefs = args?.preferences as UpdatePreferences;
+        return savedPrefs;
+      }
+      if (cmd === 'updater_check') {
+        return makeUpdateResult({
+          autoCheck: savedPrefs.autoCheck,
+          autoDownload: savedPrefs.autoDownload,
+          skippedVersion: savedPrefs.skippedVersion,
+          isSkipped: savedPrefs.skippedVersion === '0.3.1',
+        });
+      }
+      if (cmd === 'updater_download') {
+        downloadCalls += 1;
+        return {
+          downloadId: String(args?.downloadId ?? 'upd-toggle-1'),
+          version: '0.3.1',
+          assetName: 'Lighterm-Setup-0.3.1-x64.exe',
+          filePath: 'C:\\Users\\test\\AppData\\Local\\Lighterm\\updates\\0.3.1\\Lighterm-Setup-0.3.1-x64.exe',
+          sizeBytes: 18_400_000,
+          sha256: 'd'.repeat(64),
+          sha256Verified: true,
+        } satisfies DownloadedUpdate;
+      }
+      return null;
+    });
+
+    await updateService.initialize();
+    await act(async () => {
+      await updateService.checkForUpdates({ manual: true });
+    });
+    expect(downloadCalls).toBe(0);
+
+    act(() => {
+      useShellStore.setState({ settingsModalOpen: true, settingsActiveTab: 'updates' });
+    });
+
+    render(
+      <KernelProvider kernel={pluginKernel}>
+        <ShellTopBar />
+        <SettingsModal />
+        <UpdateModal />
+      </KernelProvider>,
+    );
+
+    const settingsDialog = screen.getByRole('dialog', { name: 'Settings' });
+    const autoDownloadBox = within(settingsDialog).getByLabelText(
+      'Download updates automatically',
+    ) as HTMLInputElement;
+    fireEvent.click(autoDownloadBox);
+
+    await waitFor(() => {
+      expect(savedPrefs.autoDownload).toBe(true);
+      expect(downloadCalls).toBe(1);
+      expect(useUpdateStore.getState().downloadStatus).toBe('ready');
+    });
+
+    // Open modal and click Skip This Version -> resets ready state and hides topbar update icon immediately
+    fireEvent.click(within(settingsDialog).getByRole('button', { name: 'View Update Details' }));
+    const updateDialog = await screen.findByRole('dialog', { name: 'Update Available' });
+    fireEvent.click(within(updateDialog).getByRole('button', { name: 'Skip This Version' }));
+
+    await waitFor(() => {
+      expect(savedPrefs.skippedVersion).toBe('0.3.1');
+      expect(useUpdateStore.getState().downloadStatus).toBe('idle');
+      expect(screen.queryByLabelText(/Update available/i)).toBeNull();
+    });
+
+    // Subsequent check for the skipped version must NOT trigger auto-download
+    await act(async () => {
+      await updateService.checkForUpdates({ manual: false });
+    });
+    expect(downloadCalls).toBe(1);
+  });
+
+  it('keeps silent auto-download failures unobtrusive when modal is closed while allowing manual retry', async () => {
+    let downloadCalls = 0;
+
+    mockInvoke.mockImplementation(async (cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === 'updater_get_state') {
+        return {
+          autoCheck: true,
+          autoDownload: true,
+          skippedVersion: null,
+          lastCheckedAt: null,
+        } satisfies UpdatePreferences;
+      }
+      if (cmd === 'updater_check') {
+        return makeUpdateResult({ autoCheck: true, autoDownload: true });
+      }
+      if (cmd === 'updater_download') {
+        downloadCalls += 1;
+        if (downloadCalls === 1) {
+          throw new Error('Background network timeout');
+        }
+        return {
+          downloadId: String(args?.downloadId ?? 'upd-manual-2'),
+          version: '0.3.1',
+          assetName: 'Lighterm-Setup-0.3.1-x64.exe',
+          filePath: 'C:\\Users\\test\\AppData\\Local\\Lighterm\\updates\\0.3.1\\Lighterm-Setup-0.3.1-x64.exe',
+          sizeBytes: 18_400_000,
+          sha256: 'e'.repeat(64),
+          sha256Verified: true,
+        } satisfies DownloadedUpdate;
+      }
+      return null;
+    });
+
+    await updateService.initialize();
+    await act(async () => {
+      await updateService.checkForUpdates({ manual: false });
+    });
+
+    await waitFor(() => {
+      expect(downloadCalls).toBe(1);
+      expect(useUpdateStore.getState().downloadStatus).toBe('idle');
+      expect(useUpdateStore.getState().downloadError).toBeNull();
+    });
+
+    // Next background check for the same version does not auto-retry failed silent download
+    await act(async () => {
+      await updateService.checkForUpdates({ manual: false });
+    });
+    expect(downloadCalls).toBe(1);
+
+    // Opening UpdateModal still presents Update Now and lets the user manually download
+    act(() => {
+      updateService.openModal();
+    });
+    render(
+      <KernelProvider kernel={pluginKernel}>
+        <UpdateModal />
+      </KernelProvider>,
+    );
+
+    const dialog = screen.getByRole('dialog', { name: 'Update Available' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update Now' }));
+
+    await waitFor(() => {
+      expect(downloadCalls).toBe(2);
+      expect(useUpdateStore.getState().downloadStatus).toBe('ready');
+    });
   });
 });

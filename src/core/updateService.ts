@@ -17,6 +17,7 @@ import {
   writeLs,
 } from './ipc';
 import { resolveApiUrl } from './webTransport';
+import { useWindowStore } from './windowControls';
 
 export const STARTUP_UPDATE_CHECK_DELAY_MS = 5_000;
 export const PERIODIC_UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
@@ -28,6 +29,7 @@ const LS_UPDATE_PREFS = 'lighterm:update-prefs';
 export function createDefaultUpdatePreferences(): UpdatePreferences {
   return {
     autoCheck: true,
+    autoDownload: false,
     skippedVersion: null,
     lastCheckedAt: null,
   };
@@ -68,7 +70,9 @@ let startupTimer: ReturnType<typeof setTimeout> | null = null;
 let periodicTimer: ReturnType<typeof setInterval> | null = null;
 let restartPollTimer: ReturnType<typeof setTimeout> | null = null;
 let restartSessionToken = 0;
+let autoDownloadAttemptedVersion: string | null = null;
 const cancelledDownloadIds = new Set<string>();
+const silentDownloadIds = new Set<string>();
 
 function formatErrorMessage(err: unknown): string {
   if (err instanceof Error) return err.message;
@@ -88,6 +92,8 @@ function normalizePreferences(
   const obj = raw as Record<string, unknown>;
   return {
     autoCheck: typeof obj.autoCheck === 'boolean' ? obj.autoCheck : fallback.autoCheck,
+    autoDownload:
+      typeof obj.autoDownload === 'boolean' ? obj.autoDownload : fallback.autoDownload,
     skippedVersion:
       'skippedVersion' in obj
         ? typeof obj.skippedVersion === 'string' && obj.skippedVersion.trim()
@@ -175,6 +181,7 @@ export class UpdateService {
                 return;
               }
               if (payload.stage === 'cancelled') {
+                silentDownloadIds.delete(payload.downloadId);
                 useUpdateStore.setState({
                   downloadStatus: 'idle',
                   activeDownloadId: null,
@@ -184,6 +191,16 @@ export class UpdateService {
                 return;
               }
               if (payload.stage === 'error') {
+                const wasSilent = silentDownloadIds.delete(payload.downloadId);
+                if (wasSilent && !state.modalOpen) {
+                  useUpdateStore.setState({
+                    downloadStatus: 'idle',
+                    activeDownloadId: null,
+                    progress: null,
+                    downloadError: null,
+                  });
+                  return;
+                }
                 useUpdateStore.setState({
                   downloadStatus: 'error',
                   progress: payload,
@@ -199,6 +216,7 @@ export class UpdateService {
                 return;
               }
               if (payload.stage === 'ready') {
+                silentDownloadIds.delete(payload.downloadId);
                 useUpdateStore.setState({
                   downloadStatus: 'ready',
                   progress: payload,
@@ -266,17 +284,49 @@ export class UpdateService {
         if (!res || typeof res !== 'object') {
           return null;
         }
-        useUpdateStore.setState((state) => ({
-          checking: false,
-          result: res,
-          checkError: null,
-          preferences: {
-            autoCheck:
-              typeof res.autoCheck === 'boolean' ? res.autoCheck : state.preferences.autoCheck,
-            skippedVersion: res.skippedVersion ?? null,
-            lastCheckedAt: res.checkedAt ?? Date.now(),
-          },
-        }));
+        if (
+          autoDownloadAttemptedVersion &&
+          res.hasUpdate &&
+          autoDownloadAttemptedVersion !== res.latestVersion
+        ) {
+          autoDownloadAttemptedVersion = null;
+        }
+        useUpdateStore.setState((state) => {
+          const isTransferActive =
+            state.downloadStatus === 'downloading' ||
+            state.downloadStatus === 'verifying' ||
+            state.downloadStatus === 'restarting';
+          const isStaleDownload =
+            !isTransferActive &&
+            (!res.hasUpdate ||
+              (state.downloaded !== null && state.downloaded.version !== res.latestVersion));
+
+          return {
+            checking: false,
+            result: res,
+            checkError: null,
+            preferences: {
+              autoCheck:
+                typeof res.autoCheck === 'boolean' ? res.autoCheck : state.preferences.autoCheck,
+              autoDownload:
+                typeof res.autoDownload === 'boolean'
+                  ? res.autoDownload
+                  : state.preferences.autoDownload,
+              skippedVersion: res.skippedVersion ?? null,
+              lastCheckedAt: res.checkedAt ?? Date.now(),
+            },
+            ...(isStaleDownload
+              ? {
+                  downloadStatus: 'idle' as const,
+                  activeDownloadId: null,
+                  downloaded: null,
+                  progress: null,
+                  downloadError: null,
+                }
+              : {}),
+          };
+        });
+        this.maybeStartAutoDownload();
         return res;
       } catch (err) {
         useUpdateStore.setState({
@@ -320,6 +370,7 @@ export class UpdateService {
         ? {
             ...state.result,
             autoCheck: saved.autoCheck,
+            autoDownload: saved.autoDownload,
             skippedVersion: saved.skippedVersion ?? null,
             isSkipped:
               state.result.hasUpdate &&
@@ -331,14 +382,32 @@ export class UpdateService {
   }
 
   async skipCurrentVersion(): Promise<void> {
-    const state = useUpdateStore.getState();
-    const version = state.result?.latestVersion;
+    const initialState = useUpdateStore.getState();
+    const version = initialState.result?.latestVersion;
     if (!version) return;
+    if (
+      initialState.downloadStatus === 'downloading' ||
+      initialState.downloadStatus === 'verifying'
+    ) {
+      await this.cancelDownload();
+    }
+    const latestState = useUpdateStore.getState();
     await this.savePreferences({
-      ...state.preferences,
+      ...latestState.preferences,
       skippedVersion: version,
     });
-    useUpdateStore.setState({ modalOpen: false });
+    if (latestState.downloadStatus === 'restarting') {
+      useUpdateStore.setState({ modalOpen: false });
+      return;
+    }
+    useUpdateStore.setState({
+      modalOpen: false,
+      downloadStatus: 'idle',
+      activeDownloadId: null,
+      progress: null,
+      downloaded: null,
+      downloadError: null,
+    });
   }
 
   async clearSkippedVersion(): Promise<void> {
@@ -347,6 +416,7 @@ export class UpdateService {
       ...state.preferences,
       skippedVersion: null,
     });
+    this.maybeStartAutoDownload();
   }
 
   async setAutoCheck(autoCheck: boolean): Promise<void> {
@@ -355,20 +425,61 @@ export class UpdateService {
       ...state.preferences,
       autoCheck,
     });
+    if (autoCheck) {
+      this.maybeStartAutoDownload();
+    }
   }
 
-  async startDownload(): Promise<void> {
+  async setAutoDownload(autoDownload: boolean): Promise<void> {
+    const state = useUpdateStore.getState();
+    await this.savePreferences({
+      ...state.preferences,
+      autoDownload,
+    });
+    if (autoDownload) {
+      autoDownloadAttemptedVersion = null;
+      this.maybeStartAutoDownload();
+    }
+  }
+
+  private maybeStartAutoDownload(): void {
+    if (!hasBackendRuntime()) return;
+    const state = useUpdateStore.getState();
+    if (!state.preferences.autoCheck || !state.preferences.autoDownload) return;
+    if (!state.result?.hasUpdate || state.result.isSkipped) return;
+    if (!state.result.canAutoDownload || !state.result.asset) return;
+    if (state.downloadStatus !== 'idle') return;
+    if (state.downloaded?.version === state.result.latestVersion) return;
+    if (autoDownloadAttemptedVersion === state.result.latestVersion) return;
+
+    autoDownloadAttemptedVersion = state.result.latestVersion;
+    void this.startDownload({ silent: true });
+  }
+
+  async startDownload(options?: { silent?: boolean }): Promise<void> {
+    const silent = options?.silent ?? false;
     const state = useUpdateStore.getState();
     const result = state.result;
     if (!result || !result.hasUpdate) return;
+    if (
+      state.downloadStatus === 'downloading' ||
+      state.downloadStatus === 'verifying' ||
+      state.downloadStatus === 'restarting'
+    ) {
+      return;
+    }
 
     if (!hasBackendRuntime() || !result.canAutoDownload || !result.asset) {
+      if (silent) return;
       await this.openReleasePage(result.releaseUrl);
       return;
     }
 
     const downloadId = makeUuid('upd');
     const asset = result.asset;
+    if (silent) {
+      silentDownloadIds.add(downloadId);
+    }
 
     useUpdateStore.setState({
       downloadStatus: 'downloading',
@@ -396,8 +507,10 @@ export class UpdateService {
       });
       if (cancelledDownloadIds.has(downloadId)) {
         cancelledDownloadIds.delete(downloadId);
+        silentDownloadIds.delete(downloadId);
         return;
       }
+      silentDownloadIds.delete(downloadId);
       if (useUpdateStore.getState().activeDownloadId !== downloadId) {
         return;
       }
@@ -409,6 +522,17 @@ export class UpdateService {
     } catch (err) {
       if (cancelledDownloadIds.has(downloadId)) {
         cancelledDownloadIds.delete(downloadId);
+        silentDownloadIds.delete(downloadId);
+        return;
+      }
+      const wasSilent = silentDownloadIds.delete(downloadId);
+      if (wasSilent && !useUpdateStore.getState().modalOpen) {
+        useUpdateStore.setState({
+          downloadStatus: 'idle',
+          activeDownloadId: null,
+          progress: null,
+          downloadError: null,
+        });
         return;
       }
       useUpdateStore.setState({
@@ -419,9 +543,14 @@ export class UpdateService {
   }
 
   async cancelDownload(): Promise<void> {
-    const downloadId = useUpdateStore.getState().activeDownloadId;
+    const state = useUpdateStore.getState();
+    const downloadId = state.activeDownloadId;
     if (downloadId) {
       cancelledDownloadIds.add(downloadId);
+      silentDownloadIds.delete(downloadId);
+    }
+    if (state.result?.latestVersion) {
+      autoDownloadAttemptedVersion = state.result.latestVersion;
     }
     useUpdateStore.setState({
       downloadStatus: 'idle',
@@ -510,17 +639,25 @@ export class UpdateService {
   }
 
   async installDownloadedUpdate(): Promise<void> {
-    const downloaded = useUpdateStore.getState().downloaded;
-    if (!downloaded) return;
-    const previousVersion = useUpdateStore.getState().result?.currentVersion ?? null;
+    const state = useUpdateStore.getState();
+    const downloaded = state.downloaded;
+    if (!downloaded || state.downloadStatus === 'restarting') return;
+
+    const previousVersion = state.result?.currentVersion ?? null;
+    useUpdateStore.setState({
+      downloadStatus: 'restarting',
+      downloadError: null,
+    });
+
     try {
       await invokeBackend<void>('updater_install', { filePath: downloaded.filePath });
       if (isWebRuntime()) {
+        this.waitForWebServerRestart(downloaded.version, previousVersion);
+      } else if (isTauriRuntime() && useWindowStore.getState().platform !== 'windows') {
         useUpdateStore.setState({
-          downloadStatus: 'restarting',
+          downloadStatus: 'ready',
           downloadError: null,
         });
-        this.waitForWebServerRestart(downloaded.version, previousVersion);
       }
     } catch (err) {
       useUpdateStore.setState({
@@ -551,7 +688,9 @@ export class UpdateService {
     unlistenProgress = null;
     initPromise = null;
     inFlightCheckPromise = null;
+    autoDownloadAttemptedVersion = null;
     cancelledDownloadIds.clear();
+    silentDownloadIds.clear();
     useUpdateStore.setState({
       initialized: false,
       checking: false,

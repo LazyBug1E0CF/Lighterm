@@ -63,6 +63,8 @@ export const SettingsModal: React.FC = () => {
   const updatePrefs = useUpdateStore((s) => s.preferences);
   const updateResult = useUpdateStore((s) => s.result);
   const updateCheckError = useUpdateStore((s) => s.checkError);
+  const updateDownloadStatus = useUpdateStore((s) => s.downloadStatus);
+  const updateProgress = useUpdateStore((s) => s.progress);
   const hasUnskippedUpdate = Boolean(updateResult?.hasUpdate && !updateResult.isSkipped);
 
   useEffect(() => {
@@ -593,6 +595,26 @@ export const SettingsModal: React.FC = () => {
                           <span className="font-semibold text-[var(--text-primary)]">
                             Version v{updateResult.latestVersion} is available
                           </span>
+                          {updateDownloadStatus === 'ready' && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--success)]/20 text-[var(--success)]">
+                              Ready to install
+                            </span>
+                          )}
+                          {updateDownloadStatus === 'downloading' && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--accent)]/20 text-[var(--accent)]">
+                              Downloading {Math.max(0, Math.min(100, updateProgress?.progressPercent ?? 0))}%
+                            </span>
+                          )}
+                          {updateDownloadStatus === 'verifying' && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--accent)]/20 text-[var(--accent)]">
+                              Verifying...
+                            </span>
+                          )}
+                          {updateDownloadStatus === 'restarting' && (
+                            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--accent)]/20 text-[var(--accent)]">
+                              Installing...
+                            </span>
+                          )}
                           {updateResult.isSkipped && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--bg-elevated)] text-[var(--text-muted)]">
                               Skipped
@@ -656,23 +678,50 @@ export const SettingsModal: React.FC = () => {
                   </div>
                 )}
 
-                <label className="flex items-start gap-2.5 p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]/40 text-[var(--text-primary)] cursor-pointer">
-                  <input
-                    type="checkbox"
-                    aria-label="Check for updates automatically"
-                    checked={updatePrefs.autoCheck}
-                    onChange={(e) => void updateService.setAutoCheck(e.target.checked)}
-                    className="mt-0.5 accent-[var(--accent)]"
-                  />
-                  <span className="space-y-1">
-                    <span className="font-semibold block">Check for updates automatically</span>
-                    <span className="text-[11px] text-[var(--text-muted)] block leading-relaxed">
-                      Silently checks GitHub Releases on startup and periodically while running,
-                      displaying an update icon next to the Lighterm title when a new release is
-                      available.
+                <div className="rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]/40 overflow-hidden">
+                  <label className="flex items-start gap-2.5 p-3 text-[var(--text-primary)] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      aria-label="Check for updates automatically"
+                      checked={updatePrefs.autoCheck}
+                      onChange={(e) => void updateService.setAutoCheck(e.target.checked)}
+                      className="mt-0.5 accent-[var(--accent)]"
+                    />
+                    <span className="space-y-1">
+                      <span className="font-semibold block">Check for updates automatically</span>
+                      <span className="text-[11px] text-[var(--text-muted)] block leading-relaxed">
+                        Silently checks GitHub Releases on startup and periodically while running,
+                        displaying an update icon next to the Lighterm title when a new release is
+                        available.
+                      </span>
                     </span>
-                  </span>
-                </label>
+                  </label>
+
+                  <label
+                    className={`flex items-start gap-2.5 pl-8 pr-3 py-3 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)]/35 text-[var(--text-primary)] ${
+                      updatePrefs.autoCheck
+                        ? 'cursor-pointer'
+                        : 'opacity-50 cursor-not-allowed'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label="Download updates automatically"
+                      checked={updatePrefs.autoDownload}
+                      disabled={!updatePrefs.autoCheck}
+                      onChange={(e) => void updateService.setAutoDownload(e.target.checked)}
+                      className="mt-0.5 accent-[var(--accent)] disabled:cursor-not-allowed"
+                    />
+                    <span className="space-y-1">
+                      <span className="font-semibold block">Download updates automatically</span>
+                      <span className="text-[11px] text-[var(--text-muted)] block leading-relaxed">
+                        Automatically downloads verified update packages in the background when a new
+                        version is found, so they are ready for Install &amp; Restart. Requires
+                        automatic update checks to be enabled.
+                      </span>
+                    </span>
+                  </label>
+                </div>
 
                 {updatePrefs.skippedVersion && (
                   <div className="p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]/40 flex items-center justify-between gap-3">

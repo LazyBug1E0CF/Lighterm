@@ -355,7 +355,7 @@ export const UpdateModal: React.FC = () => {
                     </span>
                     <span className="text-[var(--text-muted)]">&rarr;</span>
                     <span className="text-[var(--text-muted)]">
-                      {webMode ? '3. Apply & Restart' : '3. Launch Installer'}
+                      {webMode ? '3. Apply & Restart' : '3. Install & Restart'}
                     </span>
                   </div>
                   <span className="font-mono text-[var(--text-primary)]">
@@ -384,14 +384,14 @@ export const UpdateModal: React.FC = () => {
                   {downloaded?.sha256Verified
                     ? webMode
                       ? `SHA-256 checksum verified. Ready to apply ${downloaded.assetName} and restart server.`
-                      : `SHA-256 checksum verified. Ready to launch ${downloaded.assetName}.`
+                      : `SHA-256 checksum verified. Ready to install v${downloaded.version} and restart Lighterm.`
                     : webMode
                       ? `Download complete. Ready to apply ${
                           downloaded?.assetName ?? result.asset?.name ?? 'update'
                         } and restart server.`
-                      : `Download complete. Ready to launch ${
-                          downloaded?.assetName ?? result.asset?.name ?? 'installer'
-                        }.`}
+                      : `Download complete. Ready to install v${
+                          downloaded?.version ?? result.latestVersion
+                        } and restart Lighterm.`}
                 </span>
               </div>
             )}
@@ -404,17 +404,20 @@ export const UpdateModal: React.FC = () => {
                 <div className="flex items-center gap-2 min-w-0">
                   <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                   <span>
-                    Applying update and restarting server... Waiting for v{result.latestVersion} to
-                    come back online. This page will reload automatically.
+                    {webMode
+                      ? `Applying update and restarting server... Waiting for v${result.latestVersion} to come back online. This page will reload automatically.`
+                      : `Installing v${result.latestVersion} in the background and restarting Lighterm...`}
                   </span>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => updateService.reloadBrowserPage()}
-                  className="px-2 py-1 rounded border border-[var(--accent)]/40 bg-[var(--bg-surface)] text-[var(--text-primary)] text-[10px] font-medium shrink-0"
-                >
-                  Reload Now
-                </button>
+                {webMode && (
+                  <button
+                    type="button"
+                    onClick={() => updateService.reloadBrowserPage()}
+                    className="px-2 py-1 rounded border border-[var(--accent)]/40 bg-[var(--bg-surface)] text-[var(--text-primary)] text-[10px] font-medium shrink-0"
+                  >
+                    Reload Now
+                  </button>
+                )}
               </div>
             )}
 
@@ -497,7 +500,9 @@ export const UpdateModal: React.FC = () => {
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 <span>
                   {isRestarting
-                    ? 'Restarting...'
+                    ? webMode
+                      ? 'Restarting...'
+                      : 'Installing...'
                     : downloadStatus === 'verifying'
                       ? 'Verifying...'
                       : 'Downloading...'}

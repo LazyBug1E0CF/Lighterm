@@ -11,7 +11,7 @@ use reqwest::header::{HeaderMap, HeaderValue, ACCEPT, USER_AGENT};
 use reqwest::Client;
 use ring::digest::{Context as DigestContext, SHA256};
 use serde::{Deserialize, Serialize};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use url::Url;
 
 use crate::error::{CoreError, CoreResult};
@@ -21,6 +21,62 @@ use crate::storage::Storage;
 pub const DEFAULT_UPDATE_REPO: &str = "LazyBug1E0CF/Lighterm";
 pub const DEFAULT_GITHUB_API_BASE: &str = "https://api.github.com";
 pub const SELF_UPDATE_RESTART_EXIT_CODE: i32 = 42;
+const LIGHTERM_SFX_MAGIC: &[u8; 8] = b"LTRMSFX1";
+
+/// Returns `true` when `path` terminates with the Lighterm SFX trailer magic (`LTRMSFX1`).
+pub fn is_lighterm_sfx_installer(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let Ok(len) = file.metadata().map(|m| m.len()) else {
+        return false;
+    };
+    if len < LIGHTERM_SFX_MAGIC.len() as u64 {
+        return false;
+    }
+    if file
+        .seek(SeekFrom::End(-(LIGHTERM_SFX_MAGIC.len() as i64)))
+        .is_err()
+    {
+        return false;
+    }
+    let mut magic = [0u8; 8];
+    if file.read_exact(&mut magic).is_err() {
+        return false;
+    }
+    &magic == LIGHTERM_SFX_MAGIC
+}
+
+/// Returns the parent directory of `current_exe` when it looks like an installed Lighterm folder
+/// (contains `install-manifest.json` or `uninstall.exe`), avoiding dev build directories.
+pub fn detect_installed_app_dir(current_exe: Option<&Path>) -> Option<PathBuf> {
+    let parent = current_exe?.parent()?;
+    if parent.join("install-manifest.json").is_file() || parent.join("uninstall.exe").is_file() {
+        Some(parent.to_path_buf())
+    } else {
+        None
+    }
+}
+
+/// Builds CLI arguments for a silent, auto-relaunching Windows Lighterm SFX upgrade.
+pub fn build_windows_silent_upgrade_args(
+    wait_pid: u32,
+    installed_dir: Option<&Path>,
+) -> Vec<std::ffi::OsString> {
+    let mut args = vec![
+        std::ffi::OsString::from("--silent"),
+        std::ffi::OsString::from("--relaunch"),
+        std::ffi::OsString::from("--wait-pid"),
+        std::ffi::OsString::from(wait_pid.to_string()),
+    ];
+    if let Some(dir) = installed_dir {
+        args.push(std::ffi::OsString::from("--dir"));
+        args.push(dir.as_os_str().to_os_string());
+    }
+    args
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UpdateTarget {
@@ -84,6 +140,8 @@ pub struct UpdateCheckResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skipped_version: Option<String>,
     pub auto_check: bool,
+    #[serde(default)]
+    pub auto_download: bool,
     pub checked_at: i64,
     pub releases: Vec<ReleaseNoteEntry>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -664,6 +722,7 @@ impl UpdateManager {
                 is_skipped,
                 skipped_version: prefs.skipped_version,
                 auto_check: prefs.auto_check,
+                auto_download: prefs.auto_download,
                 checked_at: now_ms,
                 releases,
                 asset,
@@ -680,12 +739,83 @@ impl UpdateManager {
                 is_skipped: false,
                 skipped_version: prefs.skipped_version,
                 auto_check: prefs.auto_check,
+                auto_download: prefs.auto_download,
                 checked_at: now_ms,
                 releases: Vec::new(),
                 asset: None,
                 can_auto_download: false,
             })
         }
+    }
+
+    async fn try_reuse_verified_cached_update(
+        &self,
+        download_id: &str,
+        safe_version: &str,
+        safe_name: &str,
+        expected_asset_size: u64,
+        target_path: &Path,
+        sha_url: &Url,
+        cancel_flag: &AtomicBool,
+    ) -> CoreResult<Option<DownloadedUpdate>> {
+        if !target_path.is_file() {
+            return Ok(None);
+        }
+        let Ok(meta) = tokio::fs::metadata(target_path).await else {
+            return Ok(None);
+        };
+        let existing_len = meta.len();
+        if existing_len == 0 || (expected_asset_size > 0 && existing_len != expected_asset_size) {
+            return Ok(None);
+        }
+
+        let Ok(sha_client) = self.build_client(safe_version, Duration::from_secs(15)) else {
+            return Ok(None);
+        };
+        let Ok(sha_resp) = sha_client.get(sha_url.clone()).send().await else {
+            return Ok(None);
+        };
+        if !sha_resp.status().is_success() {
+            return Ok(None);
+        }
+        let sha_text = sha_resp.text().await.unwrap_or_default();
+        let Some(expected_sha256) = parse_sha256_checksum(&sha_text, safe_name) else {
+            return Ok(None);
+        };
+
+        let Ok(mut cached_file) = tokio::fs::File::open(target_path).await else {
+            return Ok(None);
+        };
+        let mut digest_ctx = DigestContext::new(&SHA256);
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            if cancel_flag.load(Ordering::SeqCst) {
+                return Err(CoreError::PluginError("Update download cancelled".to_string()));
+            }
+            let n = match cached_file.read(&mut buf).await {
+                Ok(n) => n,
+                Err(_) => return Ok(None),
+            };
+            if n == 0 {
+                break;
+            }
+            digest_ctx.update(&buf[..n]);
+        }
+
+        let local_sha256 = hex_encode(digest_ctx.finish().as_ref());
+        if local_sha256 != expected_sha256 {
+            return Ok(None);
+        }
+
+        Ok(Some(DownloadedUpdate {
+            download_id: download_id.to_string(),
+            version: safe_version.to_string(),
+            asset_name: safe_name.to_string(),
+            file_path: target_path.to_string_lossy().into_owned(),
+            size_bytes: existing_len,
+            sha256: local_sha256,
+            sha256_verified: true,
+        }))
     }
 
     pub async fn download_update(
@@ -731,6 +861,55 @@ impl UpdateManager {
                 sink.on_plugin_event("updater:progress", val);
             }
         };
+
+        if let Some(ref sha_url) = parsed_sha_url {
+            match self
+                .try_reuse_verified_cached_update(
+                    &download_id,
+                    &safe_version,
+                    &safe_name,
+                    asset.size,
+                    &target_path,
+                    sha_url,
+                    &cancel_flag,
+                )
+                .await
+            {
+                Ok(Some(cached)) => {
+                    emit_progress(UpdateDownloadProgress {
+                        download_id: download_id.clone(),
+                        version: safe_version.clone(),
+                        asset_name: safe_name.clone(),
+                        stage: "ready".to_string(),
+                        downloaded_bytes: cached.size_bytes,
+                        total_bytes: cached.size_bytes,
+                        speed_bytes_per_sec: 0,
+                        progress_percent: 100,
+                        file_path: Some(cached.file_path.clone()),
+                        sha256_verified: true,
+                        error: None,
+                    });
+                    return Ok(cached);
+                }
+                Ok(None) => {}
+                Err(err) => {
+                    emit_progress(UpdateDownloadProgress {
+                        download_id: download_id.clone(),
+                        version: safe_version.clone(),
+                        asset_name: safe_name.clone(),
+                        stage: "cancelled".to_string(),
+                        downloaded_bytes: 0,
+                        total_bytes: asset.size,
+                        speed_bytes_per_sec: 0,
+                        progress_percent: 0,
+                        file_path: None,
+                        sha256_verified: false,
+                        error: None,
+                    });
+                    return Err(err);
+                }
+            }
+        }
 
         let client = self.build_client(&safe_version, Duration::from_secs(300))?;
         let mut resp = client.get(parsed_url).send().await.map_err(|e| {
@@ -1095,8 +1274,16 @@ impl UpdateManager {
 
         #[cfg(target_os = "windows")]
         {
-            Command::new(&canonical_file)
-                .stdin(Stdio::null())
+            let mut cmd = Command::new(&canonical_file);
+            if is_lighterm_sfx_installer(&canonical_file) {
+                let installed_dir =
+                    detect_installed_app_dir(std::env::current_exe().ok().as_deref());
+                cmd.args(build_windows_silent_upgrade_args(
+                    std::process::id(),
+                    installed_dir.as_deref(),
+                ));
+            }
+            cmd.stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
@@ -1688,10 +1875,12 @@ mod tests {
 
         let defaults = storage.get_update_preferences().expect("defaults");
         assert!(defaults.auto_check);
+        assert!(!defaults.auto_download);
         assert_eq!(defaults.skipped_version, None);
 
         let updated = UpdatePreferences {
             auto_check: false,
+            auto_download: true,
             skipped_version: Some("0.3.1".into()),
             last_checked_at: Some(1_700_000_000_000),
         };
@@ -1699,6 +1888,17 @@ mod tests {
             .save_update_preferences(updated.clone())
             .expect("save");
         assert_eq!(storage.get_update_preferences().expect("reload"), updated);
+
+        // Legacy preferences file without `autoDownload` should deserialize cleanly with default `false`.
+        std::fs::write(
+            dir.path().join("update-state.json"),
+            r#"{"autoCheck":true,"skippedVersion":"0.2.0"}"#,
+        )
+        .expect("legacy");
+        let legacy = storage.get_update_preferences().expect("legacy reload");
+        assert!(legacy.auto_check);
+        assert!(!legacy.auto_download);
+        assert_eq!(legacy.skipped_version.as_deref(), Some("0.2.0"));
 
         std::fs::write(dir.path().join("update-state.json"), "{broken json").expect("corrupt");
         assert_eq!(
@@ -1850,6 +2050,7 @@ mod tests {
             .expect("check");
         assert!(result.has_update);
         assert!(!result.is_skipped);
+        assert!(!result.auto_download);
         assert_eq!(result.latest_version, "0.3.1");
         assert_eq!(
             result
@@ -1866,6 +2067,7 @@ mod tests {
         storage
             .save_update_preferences(UpdatePreferences {
                 auto_check: true,
+                auto_download: true,
                 skipped_version: Some("0.3.1".into()),
                 last_checked_at: None,
             })
@@ -1876,6 +2078,7 @@ mod tests {
             .expect("check skipped");
         assert!(skipped_res.has_update);
         assert!(skipped_res.is_skipped);
+        assert!(skipped_res.auto_download);
     }
 
     #[tokio::test]
@@ -1958,5 +2161,118 @@ mod tests {
             .path()
             .join("updates/0.3.1/Lighterm-Setup-0.3.1-x64.exe.part")
             .exists());
+    }
+
+    #[tokio::test]
+    async fn reuses_verified_cached_update_without_redownloading_binary() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let storage = Arc::new(Storage::new(dir.path().to_path_buf()).expect("storage"));
+
+        let payload = b"cached-lighterm-installer-binary".to_vec();
+        let mut ctx = DigestContext::new(&SHA256);
+        ctx.update(&payload);
+        let good_sha = hex_encode(ctx.finish().as_ref());
+        let good_sha_file = format!("{good_sha}  Lighterm-Setup-0.3.1-x64.exe\n").into_bytes();
+
+        // Populate disk cache ahead of time as if a background download completed earlier.
+        let updates_dir = dir.path().join("updates").join("0.3.1");
+        std::fs::create_dir_all(&updates_dir).expect("create updates dir");
+        let cached_path = updates_dir.join("Lighterm-Setup-0.3.1-x64.exe");
+        std::fs::write(&cached_path, &payload).expect("write cached installer");
+
+        // Deliberately omit `/setup.exe` route: cache hit must NOT request the binary again.
+        let mut routes = HashMap::new();
+        routes.insert(
+            "/setup.exe.sha256".to_string(),
+            (200, "text/plain".to_string(), good_sha_file),
+        );
+        let base_url = spawn_mock_http_server(routes).await;
+        let manager = UpdateManager::with_config(
+            Arc::clone(&storage),
+            base_url.clone(),
+            "LazyBug1E0CF/Lighterm".to_string(),
+        );
+        let sink = Arc::new(RecordingSink::new());
+
+        let cached = manager
+            .download_update(
+                "dl-cached".into(),
+                "0.3.1".into(),
+                UpdateAssetInfo {
+                    name: "Lighterm-Setup-0.3.1-x64.exe".into(),
+                    download_url: format!("{base_url}/setup.exe"),
+                    size: payload.len() as u64,
+                    content_type: None,
+                    sha256_url: Some(format!("{base_url}/setup.exe.sha256")),
+                },
+                Arc::clone(&sink) as Arc<dyn CoreEventSink>,
+            )
+            .await
+            .expect("should reuse verified cached binary");
+
+        assert!(cached.sha256_verified);
+        assert_eq!(cached.sha256, good_sha);
+        assert_eq!(cached.size_bytes, payload.len() as u64);
+        assert_eq!(PathBuf::from(&cached.file_path), cached_path);
+        assert!(sink
+            .events()
+            .iter()
+            .any(|(evt, p)| evt == "updater:progress"
+                && p["downloadId"] == "dl-cached"
+                && p["stage"] == "ready"
+                && p["sha256Verified"] == true));
+    }
+
+    #[test]
+    fn detects_lighterm_sfx_and_installed_dir_and_builds_silent_upgrade_args() {
+        let dir = tempfile::tempdir().expect("tempdir");
+
+        let sfx_file = dir.path().join("Lighterm-Setup-0.3.1-x64.exe");
+        std::fs::write(&sfx_file, b"MZ-STUB-PAYLOAD-LTRMSFX1").expect("write sfx");
+        assert!(is_lighterm_sfx_installer(&sfx_file));
+
+        let plain_file = dir.path().join("other-installer.exe");
+        std::fs::write(&plain_file, b"MZ-PLAIN-EXE").expect("write plain");
+        assert!(!is_lighterm_sfx_installer(&plain_file));
+
+        let dev_dir = dir.path().join("dev");
+        std::fs::create_dir_all(&dev_dir).expect("dev dir");
+        let dev_exe = dev_dir.join("lighterm.exe");
+        std::fs::write(&dev_exe, b"exe").expect("dev exe");
+        assert_eq!(detect_installed_app_dir(Some(&dev_exe)), None);
+
+        let installed_dir = dir.path().join("installed");
+        std::fs::create_dir_all(&installed_dir).expect("installed dir");
+        let installed_exe = installed_dir.join("lighterm.exe");
+        std::fs::write(&installed_exe, b"exe").expect("installed exe");
+        std::fs::write(installed_dir.join("install-manifest.json"), "{}").expect("manifest");
+        assert_eq!(
+            detect_installed_app_dir(Some(&installed_exe)),
+            Some(installed_dir.clone())
+        );
+
+        let args_with_dir = build_windows_silent_upgrade_args(1234, Some(&installed_dir));
+        assert_eq!(
+            args_with_dir,
+            vec![
+                std::ffi::OsString::from("--silent"),
+                std::ffi::OsString::from("--relaunch"),
+                std::ffi::OsString::from("--wait-pid"),
+                std::ffi::OsString::from("1234"),
+                std::ffi::OsString::from("--dir"),
+                installed_dir.as_os_str().to_os_string(),
+            ]
+        );
+
+        let args_no_dir = build_windows_silent_upgrade_args(5678, None);
+        assert_eq!(
+            args_no_dir,
+            vec![
+                std::ffi::OsString::from("--silent"),
+                std::ffi::OsString::from("--relaunch"),
+                std::ffi::OsString::from("--wait-pid"),
+                std::ffi::OsString::from("5678"),
+            ]
+        );
     }
 }

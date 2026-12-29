@@ -14,11 +14,13 @@ mod app {
     use lighterm_installer::bundle::{
         extract_sfx_to_dir, inspect_sfx, verify_sfx_bundle, SfxTrailer,
     };
-    use lighterm_installer::config::{normalize_browse_folder, InstallOptions, APP_EXE_NAME, APP_VERSION};
+    use lighterm_installer::config::{
+        normalize_browse_folder, InstallOptions, APP_EXE_NAME, APP_VERSION,
+    };
     use lighterm_installer::win_ops::{
-        apply_install_integrations, get_free_disk_bytes, launch_installed_app,
-        resolve_uninstall_dir, run_uninstall, schedule_self_delete_if_inside,
-        stop_running_lighterm,
+        append_silent_update_log, apply_install_integrations, get_free_disk_bytes,
+        launch_installed_app, load_existing_install_options, resolve_uninstall_dir, run_uninstall,
+        schedule_self_delete_if_inside, wait_for_target_release,
     };
     use serde::{Deserialize, Serialize};
     use tao::dpi::{LogicalSize, PhysicalPosition};
@@ -84,64 +86,84 @@ mod app {
         free_gb: f64,
     }
 
-    struct CliFlags {
+    #[derive(Default)]
+    pub(super) struct CliFlags {
         verify_bundle: bool,
         self_test_ui: bool,
-        silent: bool,
+        pub(super) silent: bool,
         uninstall: bool,
         no_system_integration: bool,
-        dir: Option<String>,
+        pub(super) relaunch: bool,
+        pub(super) wait_pid: Option<u32>,
+        pub(super) dir: Option<String>,
     }
 
     impl CliFlags {
-        fn parse() -> Self {
-            let args: Vec<String> = std::env::args().skip(1).collect();
-            let mut flags = Self {
-                verify_bundle: false,
-                self_test_ui: false,
-                silent: false,
-                uninstall: false,
-                no_system_integration: false,
-                dir: None,
-            };
+        fn parse() -> Result<Self, String> {
+            Self::parse_from(std::env::args().skip(1))
+        }
 
-            let mut i = 0;
-            while i < args.len() {
-                match args[i].as_str() {
+        pub(super) fn parse_from<I, S>(iter: I) -> Result<Self, String>
+        where
+            I: IntoIterator<Item = S>,
+            S: Into<String>,
+        {
+            let mut args = iter.into_iter().map(Into::into);
+            let mut flags = Self::default();
+            while let Some(arg) = args.next() {
+                match arg.as_str() {
                     "--verify-bundle" => flags.verify_bundle = true,
                     "--self-test-ui" => flags.self_test_ui = true,
                     "--silent" => flags.silent = true,
                     "--uninstall" => flags.uninstall = true,
                     "--no-system-integration" => flags.no_system_integration = true,
-                    "--dir" => {
-                        if let Some(val) = args.get(i + 1) {
-                            flags.dir = Some(val.clone());
-                            i += 1;
+                    "--relaunch" => flags.relaunch = true,
+                    key if key == "--wait-pid" || key.starts_with("--wait-pid=") => {
+                        if flags.wait_pid.is_some() {
+                            return Err("Duplicate --wait-pid".into());
                         }
+                        let value = key
+                            .strip_prefix("--wait-pid=")
+                            .map(str::to_owned)
+                            .or_else(|| args.next())
+                            .ok_or("Missing --wait-pid value")?;
+                        let pid = value
+                            .trim()
+                            .parse::<u32>()
+                            .ok()
+                            .filter(|pid| *pid != 0)
+                            .ok_or("Expected a positive process ID for --wait-pid")?;
+                        flags.wait_pid = Some(pid);
                     }
-                    other if other.starts_with("--dir=") => {
-                        flags.dir = Some(other.trim_start_matches("--dir=").to_string());
+                    key if key == "--dir" || key.starts_with("--dir=") => {
+                        let dir = key
+                            .strip_prefix("--dir=")
+                            .map(str::to_owned)
+                            .or_else(|| args.next())
+                            .filter(|dir| !dir.trim().is_empty() && !dir.starts_with("--"))
+                            .ok_or("Missing --dir value")?;
+                        flags.dir = Some(dir);
                     }
                     _ => {}
                 }
-                i += 1;
             }
-            flags
+            Ok(flags)
         }
     }
 
-    fn execute_install_pipeline(
+    pub(super) fn execute_install_pipeline(
         exe_path: &Path,
         trailer: &SfxTrailer,
         options: &InstallOptions,
         touch_system_integration: bool,
+        wait_pid: Option<u32>,
         mut emit_progress: impl FnMut(f64, &str),
     ) -> Result<(), String> {
         let install_dir = PathBuf::from(&options.install_dir);
         let target_exe = install_dir.join(APP_EXE_NAME);
 
         emit_progress(0.02, "正在检查目标程序状态...");
-        stop_running_lighterm(&target_exe);
+        wait_for_target_release(&target_exe, wait_pid)?;
 
         extract_sfx_to_dir(exe_path, trailer, &install_dir, |p, msg| {
             emit_progress(p, msg);
@@ -165,7 +187,14 @@ mod app {
     }
 
     pub fn run() -> i32 {
-        let flags = CliFlags::parse();
+        let flags = match CliFlags::parse() {
+            Ok(flags) => flags,
+            Err(err) => {
+                append_silent_update_log(&err);
+                eprintln!("{err}");
+                return 2;
+            }
+        };
         let current_exe = match std::env::current_exe() {
             Ok(p) => p,
             Err(e) => {
@@ -198,15 +227,25 @@ mod app {
             }
         };
 
+        if flags.wait_pid.is_some() && trailer_opt.is_none() && !flags.uninstall {
+            let msg = "Cannot update without an embedded installation package";
+            append_silent_update_log(msg);
+            eprintln!("{msg}");
+            return 1;
+        }
         let is_uninstall_mode = flags.uninstall || trailer_opt.is_none();
 
         if flags.silent {
             let touch_integration = !flags.no_system_integration;
             if is_uninstall_mode {
                 let target_dir = resolve_uninstall_dir(flags.dir.as_deref(), &current_exe);
-                if let Err(e) =
-                    run_uninstall(&target_dir, false, touch_integration, &mut |_, _| {})
-                {
+                if let Err(e) = run_uninstall(
+                    &target_dir,
+                    false,
+                    touch_integration,
+                    flags.wait_pid,
+                    &mut |_, _| {},
+                ) {
                     eprintln!("Silent uninstall failed: {e}");
                     return 1;
                 }
@@ -217,24 +256,40 @@ mod app {
             }
 
             let trailer = trailer_opt.expect("setup mode requires SFX trailer");
-            let mut options = InstallOptions::default();
-            if let Some(dir) = flags.dir {
-                options.install_dir = dir;
-            }
+            let options = load_existing_install_options(flags.dir.as_deref());
             if let Err(e) = execute_install_pipeline(
                 &current_exe,
                 &trailer,
                 &options,
                 touch_integration,
+                flags.wait_pid,
                 |_, _| {},
             ) {
-                eprintln!("Silent install failed: {e}");
+                let msg = format!("Silent install failed: {e}");
+                append_silent_update_log(&msg);
+                eprintln!("{msg}");
                 return 1;
+            }
+            if flags.relaunch {
+                if let Err(e) = launch_installed_app(Path::new(&options.install_dir)) {
+                    let msg = format!("Silent relaunch failed: {e}");
+                    append_silent_update_log(&msg);
+                    eprintln!("{msg}");
+                    return 1;
+                }
             }
             return 0;
         }
 
-        run_gui(flags.self_test_ui, current_exe, trailer_opt, is_uninstall_mode)
+        let initial_options = load_existing_install_options(flags.dir.as_deref());
+        run_gui(
+            flags.self_test_ui,
+            current_exe,
+            trailer_opt,
+            is_uninstall_mode,
+            initial_options,
+            flags.wait_pid,
+        )
     }
 
     fn run_gui(
@@ -242,6 +297,8 @@ mod app {
         current_exe: PathBuf,
         trailer_opt: Option<SfxTrailer>,
         is_uninstall_mode: bool,
+        initial_options: InstallOptions,
+        wait_pid: Option<u32>,
     ) -> i32 {
         let event_loop = EventLoopBuilder::<AppEvent>::with_user_event().build();
         let window = WindowBuilder::new()
@@ -296,11 +353,10 @@ mod app {
             });
         }
 
-        let defaults = InstallOptions::default();
         let initial_dir = if is_uninstall_mode {
             resolve_uninstall_dir(None, &current_exe)
         } else {
-            PathBuf::from(&defaults.install_dir)
+            PathBuf::from(&initial_options.install_dir)
         };
         let free_gb = get_free_disk_bytes(&initial_dir)
             .map(|b| b as f64 / (1024.0 * 1024.0 * 1024.0))
@@ -317,10 +373,10 @@ mod app {
             },
             version: APP_VERSION,
             install_dir: initial_dir.to_string_lossy().into_owned(),
-            desktop_shortcut: defaults.desktop_shortcut,
-            start_menu_shortcut: defaults.start_menu_shortcut,
-            add_to_path: defaults.add_to_path,
-            context_menu: defaults.context_menu,
+            desktop_shortcut: initial_options.desktop_shortcut,
+            start_menu_shortcut: initial_options.start_menu_shortcut,
+            add_to_path: initial_options.add_to_path,
+            context_menu: initial_options.context_menu,
             required_mb,
             free_gb,
         };
@@ -452,9 +508,9 @@ mod app {
                         }
                         IpcCommand::StartInstall { options } => {
                             let Some(trailer) = trailer_opt else {
-                                let _ = loop_proxy.send_event(
-                                    AppEvent::OperationError("安装包缺少内嵌负载".to_string()),
-                                );
+                                let _ = loop_proxy.send_event(AppEvent::OperationError(
+                                    "安装包缺少内嵌负载".to_string(),
+                                ));
                                 return;
                             };
                             active_busy = true;
@@ -468,6 +524,7 @@ mod app {
                                     &trailer,
                                     &options,
                                     true,
+                                    wait_pid,
                                     |frac, msg| {
                                         pace_progress(started, 1.8, frac);
                                         if frac >= 1.0
@@ -518,6 +575,7 @@ mod app {
                                     &dir,
                                     purge_user_data,
                                     true,
+                                    wait_pid,
                                     &mut |frac, msg| {
                                         pace_progress(started, 1.4, frac);
                                         let _ = proxy.send_event(AppEvent::Progress {
@@ -555,4 +613,94 @@ mod app {
 #[cfg(target_os = "windows")]
 fn main() {
     std::process::exit(app::run());
+}
+
+#[cfg(all(test, target_os = "windows"))]
+mod tests {
+    use super::app::{execute_install_pipeline, CliFlags};
+    use lighterm_installer::bundle::pack_sfx_executable;
+    use lighterm_installer::config::{InstallOptions, APP_EXE_NAME};
+    use std::fs;
+
+    #[test]
+    fn invalid_wait_target_stops_install_before_extraction() {
+        let dir = std::env::temp_dir().join(format!("lighterm-wait-test-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let source = dir.join("payload");
+        let package = dir.join("package");
+        fs::write(&source, b"test payload").unwrap();
+        let trailer = pack_sfx_executable(&source, &[(APP_EXE_NAME, &source)], &package).unwrap();
+        let target = dir.join("installed");
+        let options = InstallOptions {
+            install_dir: target.to_string_lossy().into_owned(),
+            ..InstallOptions::default()
+        };
+        let result = execute_install_pipeline(
+            &package,
+            &trailer,
+            &options,
+            false,
+            Some(std::process::id()),
+            |_, _| {},
+        );
+        let extracted = target.exists();
+        fs::remove_dir_all(&dir).unwrap();
+        assert!(result.is_err(), "an installer cannot wait for itself");
+        assert!(
+            !extracted,
+            "must stop before writing any installation files"
+        );
+    }
+
+    #[test]
+    fn parses_silent_relaunch_wait_pid_and_dir_flags() {
+        let flags = CliFlags::parse_from([
+            "--silent",
+            "--relaunch",
+            "--wait-pid",
+            "4242",
+            "--dir",
+            r"D:\Apps\Lighterm",
+        ])
+        .unwrap();
+        assert!(flags.silent);
+        assert!(flags.relaunch);
+        assert_eq!(flags.wait_pid, Some(4242));
+        assert_eq!(flags.dir.as_deref(), Some(r"D:\Apps\Lighterm"));
+
+        let eq_flags = CliFlags::parse_from([
+            "--silent",
+            "--relaunch",
+            "--wait-pid=9001",
+            "--dir=C:\\Custom\\Lighterm",
+        ])
+        .unwrap();
+        assert!(eq_flags.silent);
+        assert!(eq_flags.relaunch);
+        assert_eq!(eq_flags.wait_pid, Some(9001));
+        assert_eq!(eq_flags.dir.as_deref(), Some(r"C:\Custom\Lighterm"));
+    }
+
+    #[test]
+    fn rejects_missing_invalid_and_duplicate_wait_pids() {
+        for args in [
+            vec!["--wait-pid"],
+            vec!["--wait-pid", "--dir", "other"],
+            vec!["--wait-pid="],
+            vec!["--wait-pid", "0"],
+            vec!["--wait-pid=-1"],
+            vec!["--wait-pid=abc"],
+            vec!["--wait-pid=4294967296"],
+            vec!["--wait-pid=1", "--wait-pid", "2"],
+        ] {
+            assert!(
+                CliFlags::parse_from(args.iter().copied()).is_err(),
+                "{args:?}"
+            );
+        }
+        assert!(CliFlags::parse_from(["--silent"])
+            .unwrap()
+            .wait_pid
+            .is_none());
+    }
 }

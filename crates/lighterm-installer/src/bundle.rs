@@ -1,6 +1,7 @@
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Component, Path, PathBuf};
+use std::time::Duration;
 
 use crc32fast::Hasher as Crc32Hasher;
 use flate2::read::GzDecoder;
@@ -283,6 +284,25 @@ pub fn verify_sfx_bundle(exe_path: &Path) -> Result<SfxSummary, String> {
     })
 }
 
+fn create_file_with_retry(path: &Path) -> io::Result<File> {
+    const MAX_ATTEMPTS: usize = 10;
+    for attempt in 0..MAX_ATTEMPTS {
+        match File::create(path) {
+            Ok(file) => return Ok(file),
+            Err(err) if attempt + 1 < MAX_ATTEMPTS => {
+                let transient = err.kind() == io::ErrorKind::PermissionDenied
+                    || matches!(err.raw_os_error(), Some(5) | Some(32));
+                if !transient {
+                    return Err(err);
+                }
+                std::thread::sleep(Duration::from_millis(150));
+            }
+            Err(err) => return Err(err),
+        }
+    }
+    File::create(path)
+}
+
 /// Extracts all embedded files into `target_dir` and copies the clean stub (`[0..stub_len]`)
 /// to `target_dir/uninstall.exe`.
 pub fn extract_sfx_to_dir<F>(
@@ -332,7 +352,7 @@ where
         }
 
         let entry_len = read_u64_le(&mut decoder)?;
-        let mut out_file = File::create(&dest_path)
+        let mut out_file = create_file_with_retry(&dest_path)
             .map_err(|e| format!("Failed creating '{}': {e}", dest_path.display()))?;
 
         let status_msg = format!("正在释放 {rel_str}...");
@@ -366,7 +386,7 @@ where
     file.seek(SeekFrom::Start(0))
         .map_err(|e| format!("Failed seeking stub start: {e}"))?;
     let uninstall_path = target_dir.join(UNINSTALL_EXE_NAME);
-    let mut uninstall_out = File::create(&uninstall_path)
+    let mut uninstall_out = create_file_with_retry(&uninstall_path)
         .map_err(|e| format!("Failed creating '{}': {e}", uninstall_path.display()))?;
 
     let mut stub_remaining = trailer.stub_len;
