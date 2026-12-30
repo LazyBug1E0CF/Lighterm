@@ -1,27 +1,31 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Code2, History, Layers, Search, Server, Terminal } from 'lucide-react';
+import { useI18n } from '../../core/i18n';
 import { isWebRuntime } from '../../core/ipc';
 import { shellService, useShellStore } from '../../core/shellService';
 import { updateService } from '../../core/updateService';
 import { useWebAuthStore } from '../../core/webTransport';
 import { workspaceManager } from '../../core/workspaceManager';
-import { useCommands } from '../../kernel/KernelContext';
+import { useCommands, useKernel } from '../../kernel/KernelContext';
 import { layoutService } from '../../layout/layoutStore';
 
 interface PaletteItem {
   id: string;
   group: string;
+  groupLabel?: string;
   label: string;
   subtitle?: string;
   run: () => Promise<void> | void;
 }
 
 export const CommandPaletteModal: React.FC = () => {
+  const { t, label } = useI18n();
   const open = useShellStore((s) => s.commandPaletteOpen);
   const hosts = useShellStore((s) => s.hosts);
   const savedWorkspaces = useShellStore((s) => s.savedWorkspaces);
   const webLocalShellEnabled = useWebAuthStore((s) => s.localShellEnabled);
   const localShellAllowed = !isWebRuntime() || webLocalShellEnabled;
+  const kernel = useKernel();
   const pluginCommands = useCommands();
 
   const [query, setQuery] = useState('');
@@ -41,7 +45,7 @@ export const CommandPaletteModal: React.FC = () => {
             {
               id: 'core-local',
               group: 'Core',
-              label: 'New Local Shell Connection',
+              label: t('New Local Shell Connection'),
               run: async () => {
                 await shellService.createLocalSession();
               },
@@ -51,16 +55,16 @@ export const CommandPaletteModal: React.FC = () => {
       {
         id: 'core-host-palette',
         group: 'Core',
-        label: 'Open Host Palette',
+        label: t('Open Host Palette'),
         subtitle: localShellAllowed
-          ? 'Recent hosts, saved hosts, and local terminals'
-          : 'Recent hosts and saved hosts',
+          ? t('Recent hosts, saved hosts, and local terminals')
+          : t('Recent hosts and saved hosts'),
         run: () => shellService.setHostPaletteOpen(true),
       },
       {
         id: 'core-new-workspace',
         group: 'Core',
-        label: 'New Workspace',
+        label: t('New Workspace'),
         run: () => {
           layoutService.createWorkspace();
         },
@@ -68,7 +72,7 @@ export const CommandPaletteModal: React.FC = () => {
       {
         id: 'core-save-workspace',
         group: 'Core',
-        label: 'Save Current Workspace',
+        label: t('Save Current Workspace'),
         run: async () => {
           await workspaceManager.saveWorkspace();
         },
@@ -76,43 +80,43 @@ export const CommandPaletteModal: React.FC = () => {
       {
         id: 'core-new-host',
         group: 'Core',
-        label: 'Add New SSH Host',
+        label: t('Add New SSH Host'),
         run: () => shellService.openHostModal(null),
       },
       {
         id: 'core-plugins',
         group: 'Core',
-        label: 'Manage Plugins (Everything-is-a-Plugin)',
+        label: t('Manage Plugins (Everything-is-a-Plugin)'),
         run: () => shellService.setPluginManagerOpen(true),
       },
       {
         id: 'core-reset-layout',
         group: 'Core',
-        label: 'Reset Workspace Docked Layout',
+        label: t('Reset Workspace Docked Layout'),
         run: () => layoutService.resetLayoutPreservingViewports(),
       },
       {
         id: 'core-auto-collapse-left',
         group: 'Core',
-        label: 'Toggle Left Drawer Auto-Collapse',
+        label: t('Toggle Left Drawer Auto-Collapse'),
         run: () => layoutService.toggleDrawerAutoCollapse('left'),
       },
       {
         id: 'core-auto-collapse-right',
         group: 'Core',
-        label: 'Toggle Right Drawer Auto-Collapse',
+        label: t('Toggle Right Drawer Auto-Collapse'),
         run: () => layoutService.toggleDrawerAutoCollapse('right'),
       },
       {
         id: 'core-settings',
         group: 'Core',
-        label: 'Open Settings',
+        label: t('Open Settings'),
         run: () => shellService.setSettingsModalOpen(true),
       },
       {
         id: 'core-check-updates',
         group: 'Core',
-        label: 'Check for Updates',
+        label: t('Check for Updates'),
         run: async () => {
           const res = await updateService.checkForUpdates({ manual: true });
           if (res?.hasUpdate && !res.isSkipped) {
@@ -127,8 +131,10 @@ export const CommandPaletteModal: React.FC = () => {
     const workspaceItems: PaletteItem[] = savedWorkspaces.map((ws) => ({
       id: `workspace-${ws.id}`,
       group: 'Workspace',
-      label: `Open Workspace: ${ws.name}`,
-      subtitle: `${ws.slots.length} terminals · ${(ws.layoutPreset ?? 'tab').toUpperCase()}`,
+      label: t('Open Workspace: {name}', { name: ws.name }),
+      subtitle: t(ws.slots.length === 1 ? '{count} terminal · {layout}' : '{count} terminals · {layout}', {
+        count: ws.slots.length, layout: label((ws.layoutPreset ?? 'tab').toUpperCase()),
+      }),
       run: async () => {
         await workspaceManager.openSavedWorkspace(ws.id);
       },
@@ -137,7 +143,7 @@ export const CommandPaletteModal: React.FC = () => {
     const hostItems: PaletteItem[] = hosts.map((h) => ({
       id: `host-${h.id}`,
       group: 'SSH Host',
-      label: `Connect: ${h.name || h.host}`,
+      label: t('Connect: {name}', { name: h.name || h.host }),
       subtitle: `${h.username}@${h.host}:${h.port}`,
       run: async () => {
         await shellService.createSshSession({ hostId: h.id, hostConfig: h });
@@ -147,6 +153,7 @@ export const CommandPaletteModal: React.FC = () => {
     const dynamicItems: PaletteItem[] = pluginCommands.map((cmd) => ({
       id: `${cmd.pluginId}:${cmd.id}`,
       group: cmd.group,
+      groupLabel: kernel.isBuiltinPlugin(cmd.pluginId) ? label(cmd.group) : cmd.group,
       label: cmd.label,
       subtitle: cmd.subtitle,
       run: cmd.run,
@@ -160,10 +167,11 @@ export const CommandPaletteModal: React.FC = () => {
         (item) =>
           item.label.toLowerCase().includes(q) ||
           (item.subtitle?.toLowerCase().includes(q) ?? false) ||
+          (item.groupLabel ?? label(item.group)).toLowerCase().includes(q) ||
           item.group.toLowerCase().includes(q),
       )
       .slice(0, 32);
-  }, [hosts, savedWorkspaces, pluginCommands, query, localShellAllowed]);
+  }, [t, label, kernel, hosts, savedWorkspaces, pluginCommands, query, localShellAllowed]);
 
   if (!open) return null;
 
@@ -180,7 +188,7 @@ export const CommandPaletteModal: React.FC = () => {
     >
       <div
         role="dialog"
-        aria-label="Command Palette"
+        aria-label={t('Command Palette')}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl rounded-xl border shadow-2xl overflow-hidden"
         style={{
@@ -212,14 +220,14 @@ export const CommandPaletteModal: React.FC = () => {
                 shellService.setCommandPaletteOpen(false);
               }
             }}
-            placeholder="Search core actions, plugin commands, SSH hosts, snippets, history..."
+            placeholder={t('Search core actions, plugin commands, SSH hosts, snippets, history...')}
             className="flex-1 bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
           />
         </div>
 
         <div className="max-h-80 overflow-y-auto lighterm-scroll p-1.5 space-y-0.5 text-xs">
           {items.length === 0 ? (
-            <div className="py-6 text-center text-[var(--text-muted)]">No matches found</div>
+            <div className="py-6 text-center text-[var(--text-muted)]">{t('No matches found')}</div>
           ) : (
             items.map((item, idx) => (
               <button
@@ -254,7 +262,7 @@ export const CommandPaletteModal: React.FC = () => {
                   </div>
                 </div>
                 <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--text-muted)] shrink-0">
-                  {item.group}
+                  {item.groupLabel ?? label(item.group)}
                 </span>
               </button>
             ))

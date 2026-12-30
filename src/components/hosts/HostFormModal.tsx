@@ -10,6 +10,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { useI18n } from '../../core/i18n';
 import { isWebRuntime, pickBrowserFile, pickOpenFile } from '../../core/ipc';
 import { shellService, useShellStore } from '../../core/shellService';
 import type { ConnectionTestResult, HostConfig } from '../../types';
@@ -17,6 +18,7 @@ import type { ConnectionTestResult, HostConfig } from '../../types';
 const COLOR_SWATCHES = ['#7aa2f7', '#9ece6a', '#bb9af7', '#7dcfff', '#e0af68', '#f7768e'];
 
 export const HostFormModal: React.FC = () => {
+  const { t, feedback } = useI18n();
   const hostModalOpen = useShellStore((s) => s.hostModalOpen);
   const editingHost = useShellStore((s) => s.editingHost);
   const hosts = useShellStore((s) => s.hosts);
@@ -111,8 +113,10 @@ export const HostFormModal: React.FC = () => {
       return existingGroups;
     }
     const q = group.trim().toLowerCase();
-    return existingGroups.filter((g) => g.toLowerCase().includes(q));
-  }, [existingGroups, group, groupFilterActive]);
+    return existingGroups.filter((g) =>
+      g.toLowerCase().includes(q) || (g === 'Default' && t('Default').toLowerCase().includes(q)),
+    );
+  }, [existingGroups, group, groupFilterActive, t]);
 
   const showGroupDropdown = groupDropdownOpen && filteredGroups.length > 0;
 
@@ -156,7 +160,7 @@ export const HostFormModal: React.FC = () => {
       }
       return;
     }
-    const selected = await pickOpenFile('Select SSH Private Key');
+    const selected = await pickOpenFile(t('Select SSH Private Key'));
     if (selected) setKeyPath(selected);
   };
 
@@ -191,7 +195,7 @@ export const HostFormModal: React.FC = () => {
     >
       <div
         role="dialog"
-        aria-label={editingHost ? 'Edit SSH Host' : 'New SSH Host'}
+        aria-label={editingHost ? t('Edit SSH Host') : t('New SSH Host')}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-lg rounded-xl border shadow-2xl overflow-hidden"
         style={{
@@ -201,12 +205,12 @@ export const HostFormModal: React.FC = () => {
       >
         <div className="px-4 py-3 flex items-center justify-between border-b border-[var(--border-subtle)]">
           <h2 className="text-sm font-semibold text-[var(--text-primary)]">
-            {editingHost ? 'Edit SSH Host' : 'New SSH Host'}
+            {editingHost ? t('Edit SSH Host') : t('New SSH Host')}
           </h2>
           <button
             type="button"
             onClick={() => shellService.closeHostModal()}
-            aria-label="Close Host Modal"
+            aria-label={t('Close Host Modal')}
             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
           >
             <X className="w-4 h-4" />
@@ -216,18 +220,18 @@ export const HostFormModal: React.FC = () => {
         <div className="p-4 space-y-3 max-h-[75vh] overflow-y-auto lighterm-scroll text-xs">
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
-              <span className="text-[var(--text-muted)] block mb-1">Display Name</span>
+              <span className="text-[var(--text-muted)] block mb-1">{t('Display Name')}</span>
               <input
                 type="text"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Prod Web 01"
+                placeholder={t('Prod Web 01')}
                 className="w-full h-8 px-2.5 rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:border-[var(--accent)] outline-none"
               />
             </label>
             <div ref={groupComboboxRef} className="block relative">
               <label htmlFor="host-form-group" className="text-[var(--text-muted)] block mb-1">
-                Group
+                {t('Group')}
               </label>
               <div className="relative">
                 <input
@@ -238,7 +242,7 @@ export const HostFormModal: React.FC = () => {
                   aria-autocomplete="list"
                   aria-expanded={showGroupDropdown}
                   aria-controls={existingGroups.length > 0 ? 'host-form-group-listbox' : undefined}
-                  value={group}
+                  value={group === 'Default' ? t('Default') : group}
                   onFocus={() => {
                     if (existingGroups.length > 0) {
                       setGroupFilterActive(false);
@@ -287,7 +291,7 @@ export const HostFormModal: React.FC = () => {
                       setHighlightedIdx(-1);
                     }
                   }}
-                  placeholder="Production"
+                  placeholder={t('Production')}
                   className={`w-full h-8 ${
                     existingGroups.length > 0 ? 'pl-2.5 pr-8' : 'px-2.5'
                   } rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:border-[var(--accent)] outline-none`}
@@ -295,7 +299,7 @@ export const HostFormModal: React.FC = () => {
                 {existingGroups.length > 0 && (
                   <button
                     type="button"
-                    aria-label="Toggle Existing Groups"
+                    aria-label={t('Toggle Existing Groups')}
                     aria-expanded={showGroupDropdown}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => {
@@ -323,7 +327,7 @@ export const HostFormModal: React.FC = () => {
                 <div
                   id="host-form-group-listbox"
                   role="listbox"
-                  aria-label="Existing Groups"
+                  aria-label={t('Existing Groups')}
                   className="absolute left-0 right-0 top-full mt-1 z-30 max-h-44 overflow-y-auto lighterm-scroll py-1 rounded-md border shadow-xl"
                   style={{
                     backgroundColor: 'var(--bg-elevated)',
@@ -348,7 +352,7 @@ export const HostFormModal: React.FC = () => {
                             : 'text-[var(--text-primary)] hover:bg-[var(--bg-app)]/70'
                         }`}
                       >
-                        <span className="truncate">{opt}</span>
+                        <span className="truncate">{opt === 'Default' ? t('Default') : opt}</span>
                         {isSelected && (
                           <Check className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
                         )}
@@ -362,7 +366,7 @@ export const HostFormModal: React.FC = () => {
 
           <div className="grid grid-cols-12 gap-3">
             <label className="col-span-6 block">
-              <span className="text-[var(--text-muted)] block mb-1">Host / IP *</span>
+              <span className="text-[var(--text-muted)] block mb-1">{t('Host / IP *')}</span>
               <input
                 type="text"
                 value={host}
@@ -372,7 +376,7 @@ export const HostFormModal: React.FC = () => {
               />
             </label>
             <label className="col-span-2 block">
-              <span className="text-[var(--text-muted)] block mb-1">Port</span>
+              <span className="text-[var(--text-muted)] block mb-1">{t('Port')}</span>
               <input
                 type="number"
                 min={1}
@@ -383,7 +387,7 @@ export const HostFormModal: React.FC = () => {
               />
             </label>
             <label className="col-span-4 block">
-              <span className="text-[var(--text-muted)] block mb-1">Username *</span>
+              <span className="text-[var(--text-muted)] block mb-1">{t('Username *')}</span>
               <input
                 type="text"
                 value={username}
@@ -395,7 +399,7 @@ export const HostFormModal: React.FC = () => {
           </div>
 
           <div>
-            <span className="text-[var(--text-muted)] block mb-1">Authentication</span>
+            <span className="text-[var(--text-muted)] block mb-1">{t('Authentication')}</span>
             <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)]">
               <button
                 type="button"
@@ -406,7 +410,7 @@ export const HostFormModal: React.FC = () => {
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Password
+                {t('Password')}
               </button>
               <button
                 type="button"
@@ -417,20 +421,20 @@ export const HostFormModal: React.FC = () => {
                     : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
                 }`}
               >
-                Private Key
+                {t('Private Key')}
               </button>
             </div>
           </div>
 
           {authType === 'password' ? (
             <label className="block">
-              <span className="text-[var(--text-muted)] block mb-1">Password</span>
+              <span className="text-[var(--text-muted)] block mb-1">{t('Password')}</span>
               <div className="relative">
                 <input
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter SSH password"
+                  placeholder={t('Enter SSH password')}
                   className="w-full h-8 pl-2.5 pr-8 rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:border-[var(--accent)] outline-none"
                 />
                 <button
@@ -445,7 +449,7 @@ export const HostFormModal: React.FC = () => {
           ) : (
             <div className="space-y-2.5">
               <label className="block">
-                <span className="text-[var(--text-muted)] block mb-1">Private Key Path</span>
+                <span className="text-[var(--text-muted)] block mb-1">{t('Private Key Path')}</span>
                 <div className="flex gap-1.5">
                   <input
                     type="text"
@@ -460,14 +464,14 @@ export const HostFormModal: React.FC = () => {
                     className="h-8 px-2.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)] flex items-center gap-1"
                   >
                     <FolderSearch className="w-3.5 h-3.5" />
-                    Browse
+                    {t('Browse')}
                   </button>
                 </div>
               </label>
 
               <label className="block">
                 <span className="text-[var(--text-muted)] block mb-1">
-                  Or Paste Private Key (OpenSSH / PEM)
+                  {t('Or Paste Private Key (OpenSSH / PEM)')}
                 </span>
                 <textarea
                   rows={3}
@@ -479,12 +483,12 @@ export const HostFormModal: React.FC = () => {
               </label>
 
               <label className="block">
-                <span className="text-[var(--text-muted)] block mb-1">Key Passphrase (optional)</span>
+                <span className="text-[var(--text-muted)] block mb-1">{t('Key Passphrase (optional)')}</span>
                 <input
                   type="password"
                   value={passphrase}
                   onChange={(e) => setPassphrase(e.target.value)}
-                  placeholder="Optional key passphrase"
+                  placeholder={t('Optional key passphrase')}
                   className="w-full h-8 px-2.5 rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:border-[var(--accent)] outline-none"
                 />
               </label>
@@ -493,7 +497,7 @@ export const HostFormModal: React.FC = () => {
 
           <div className="grid grid-cols-2 gap-3">
             <label className="block">
-              <span className="text-[var(--text-muted)] block mb-1">Default SFTP Path</span>
+              <span className="text-[var(--text-muted)] block mb-1">{t('Default SFTP Path')}</span>
               <input
                 type="text"
                 value={defaultPath}
@@ -503,7 +507,7 @@ export const HostFormModal: React.FC = () => {
               />
             </label>
             <label className="block">
-              <span className="text-[var(--text-muted)] block mb-1">Startup Command</span>
+              <span className="text-[var(--text-muted)] block mb-1">{t('Startup Command')}</span>
               <input
                 type="text"
                 value={startupCommand}
@@ -515,7 +519,7 @@ export const HostFormModal: React.FC = () => {
           </div>
 
           <div className="flex items-center justify-between pt-1">
-            <span className="text-[var(--text-muted)]">Tag Color</span>
+            <span className="text-[var(--text-muted)]">{t('Tag Color')}</span>
             <div className="flex items-center gap-2">
               {COLOR_SWATCHES.map((swatch) => (
                 <button
@@ -545,7 +549,7 @@ export const HostFormModal: React.FC = () => {
                 <XCircle className="w-4 h-4 shrink-0" />
               )}
               <span className="flex-1 truncate">
-                {testResult.message} ({testResult.latencyMs} ms)
+                {feedback(testResult.message)} ({testResult.latencyMs} ms)
               </span>
             </div>
           )}
@@ -559,7 +563,7 @@ export const HostFormModal: React.FC = () => {
             className="h-8 px-3 rounded-md border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)] disabled:opacity-40 flex items-center gap-1.5"
           >
             {testing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            Test Connection
+            {t('Test Connection')}
           </button>
 
           <div className="flex items-center gap-2">
@@ -569,7 +573,7 @@ export const HostFormModal: React.FC = () => {
               onClick={() => void handleSubmit(false)}
               className="h-8 px-3 rounded-md bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]/80 disabled:opacity-40"
             >
-              Save
+              {t('Save')}
             </button>
             <button
               type="button"
@@ -577,7 +581,7 @@ export const HostFormModal: React.FC = () => {
               onClick={() => void handleSubmit(true)}
               className="h-8 px-3.5 rounded-md font-medium bg-[var(--accent)] text-[#0f111a] hover:opacity-90 disabled:opacity-40"
             >
-              Save &amp; Connect
+              {t('Save & Connect')}
             </button>
           </div>
         </div>

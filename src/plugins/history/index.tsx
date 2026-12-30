@@ -1,3 +1,4 @@
+import { localShellTitle } from '../../core/i18n';
 import { History } from 'lucide-react';
 import type { ShellService } from '../../core/shellService';
 import { definePlugin, pluginKernel } from '../../kernel';
@@ -104,6 +105,10 @@ export const historyPlugin = definePlugin({
           id: `hist-${h.id}`,
           group: 'History',
           label: h.command,
+          display: (t) => ({
+            label: h.command,
+            subtitle: h.sessionKind === 'local' ? localShellTitle(h.hostLabel, t) : h.hostLabel,
+          }),
           subtitle: h.hostLabel,
           run: () => shell.sendTextToActiveSession(h.command, true),
         }),

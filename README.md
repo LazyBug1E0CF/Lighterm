@@ -27,6 +27,8 @@ All higher-level features are implemented as independent, hot-toggleable plugins
 - **`lighterm.history`** (`crates/plugins/history`, `src/plugins/history`): Searchable deduplicated command history subscribed directly to `core:shell` I/O streams
 - **`lighterm.sync`** (`crates/plugins/sync`, `src/plugins/sync`): Cross-device GitHub configuration sync via OAuth Device Flow using Lighterm's built-in OAuth App Client ID out of the box (overridable via `LIGHTERM_GITHUB_CLIENT_ID` or Optional & Advanced Settings), defaulting to an auto-managed Secret Gist with optional Private Repository and AES-256-GCM end-to-end encryption
 
+- **Language packs** (`src/plugins/languages`) provide English, Simplified Chinese, and Traditional Chinese for the app and its built-in plugins. Choose **Settings → Appearance → Language** to override the system or browser language on this device. **Plugin Manager → Language Packs** lets you enable, disable, or switch packs. English stays enabled as the fallback.
+
 ## Development & Verification
 
 ```bash

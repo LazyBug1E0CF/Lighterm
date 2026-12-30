@@ -7,9 +7,10 @@ import { pluginKernel } from '../kernel/PluginKernel';
 import { layoutService } from '../layout/layoutStore';
 import { WorkspaceCanvas } from '../layout/WorkspaceCanvas';
 import { resetLightermKernelForTesting, terminalPlugin } from '../plugins';
+import { registerLanguagePacks } from '../plugins/languages';
 import type { SessionInfo } from '../types';
 
-const prompt = '连接已断开，按 Enter 重新连接';
+const prompt = 'Disconnected. Press Enter to reconnect.';
 const enter = { key: 'Enter', code: 'Enter', keyCode: 13 };
 const output = (sessionId: string, text: string) =>
   emit('terminal:output', { sessionId, dataBase64: btoa(text) });
@@ -37,8 +38,49 @@ beforeEach(async () => {
   resetLightermKernelForTesting();
   pluginKernel.provideCoreService('core:shell', shellService);
   pluginKernel.provideCoreService('core:layout', layoutService);
+  registerLanguagePacks();
   pluginKernel.register(terminalPlugin);
   await pluginKernel.start();
+});
+
+it('updates the disconnect notice when the preferred language changes without replacing the terminal', async () => {
+  const languages = vi.spyOn(navigator, 'languages', 'get');
+  const language = vi.spyOn(navigator, 'language', 'get');
+  const prefer = (...tags: string[]) => {
+    languages.mockReturnValue(tags);
+    language.mockReturnValue(tags[0]);
+    fireEvent(window, new Event('languagechange'));
+  };
+  try {
+    await shellService.quickConnectSsh('dev@example.test');
+    const { container } = render(<WorkspaceCanvas />);
+    prefer('zh-CN');
+    const input = container.querySelector('.xterm textarea')!;
+    await act(() => shellService.sendTextToActiveSession('exit', true));
+    const notice = screen.getByRole('status');
+    expect(notice.textContent).toBe('连接已断开，按 Enter 重新连接');
+    for (const tag of ['zh-TW', 'zh-HK', 'zh-MO', 'zh-Hant-CN']) {
+      prefer(tag);
+      expect(notice.lang).toBe('zh-Hant');
+      expect(notice.textContent).toBe('連線已中斷，按 Enter 重新連線');
+    }
+    for (const tag of ['zh', 'zh-SG', 'zh-Hans-HK']) {
+      prefer(tag);
+      expect(notice.lang).toBe('zh-Hans');
+      expect(notice.textContent).toBe('连接已断开，按 Enter 重新连接');
+    }
+    for (const tag of ['en-GB', 'fr-FR', 'invalid locale']) {
+      prefer(tag, 'zh-CN');
+      expect(notice.lang).toBe('en');
+      expect(notice.textContent).toBe(prompt);
+    }
+    expect(container.querySelector('.xterm textarea')).toBe(input);
+    fireEvent.keyDown(input, enter);
+    expect(screen.queryByRole('status')).toBeNull();
+  } finally {
+    languages.mockRestore();
+    language.mockRestore();
+  }
 });
 
 it('supports exit and Ctrl+D in the SSH preview', async () => {
@@ -228,7 +270,7 @@ describe('SSH terminal reconnection', () => {
     expect(connect.mock.calls[1][0].hostConfig.startupCommand).toBeUndefined();
     expect(write).not.toHaveBeenCalled();
     expect(screen.queryByText(prompt)).toBeNull();
-    expect(screen.queryByText('正在恢复连接…')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
     expect(container.querySelectorAll('.xterm')).toHaveLength(1);
     expect(pane.isConnected).toBe(true);
     fireEvent.keyDown(pane.querySelector('textarea')!, enter);
@@ -333,7 +375,7 @@ describe('SSH terminal reconnection', () => {
     await act(() => emit('terminal:exit', { sessionId: 'ssh-1' }));
     fireEvent.keyDown(input, enter);
     expect(screen.queryByText(prompt)).toBeNull();
-    expect(screen.queryByText('正在恢复连接…')).toBeNull();
+    expect(screen.queryByRole('status')).toBeNull();
     await act(async () => fail(new Error('Connection refused')));
     expect(connect).toHaveBeenCalledTimes(2);
     expect(screen.getByText('Connection refused')).toBeTruthy();

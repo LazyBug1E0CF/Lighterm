@@ -1,5 +1,6 @@
 import React, { useRef } from 'react';
 import { GripVertical, Layers, PictureInPicture2, Search, X } from 'lucide-react';
+import { useDisplayNames, useI18n } from '../core/i18n';
 import { useShellStore } from '../core/shellService';
 import { useKernel, useViewportDescriptors } from '../kernel/KernelContext';
 import {
@@ -37,6 +38,8 @@ export const DockGroupView: React.FC<DockGroupViewProps> = ({
   showWorkspaceControls = false,
   isMultiGroup = false,
 }) => {
+  const { t, label } = useI18n();
+  const { viewportTitle } = useDisplayNames();
   const viewports = useLayoutStore((s) => s.viewports);
   const globalActiveId = useLayoutStore((s) => s.activeViewportId);
   const dragState = useLayoutStore((s) => s.dragState);
@@ -130,11 +133,11 @@ export const DockGroupView: React.FC<DockGroupViewProps> = ({
                   />
                 )}
                 <Icon className="w-3.5 h-3.5 shrink-0 text-[var(--accent)]" />
-                <span className="truncate">{vp.title}</span>
+                <span className="truncate">{viewportTitle(vp)}</span>
                 <button
                   type="button"
                   data-no-drag="true"
-                  aria-label={`Close ${vp.title}`}
+                  aria-label={t('Close {name}', { name: viewportTitle(vp) })}
                   onClick={(e) => {
                     e.stopPropagation();
                     layoutService.closeViewport(vp.id);
@@ -164,8 +167,8 @@ export const DockGroupView: React.FC<DockGroupViewProps> = ({
                     layoutService.setActiveViewport(activeVp.id);
                     termService.triggerSearch();
                   }}
-                  title="Find in Terminal (Ctrl+Shift+F)"
-                  aria-label="Find in terminal"
+                  title={t('Find in Terminal (Ctrl+Shift+F)')}
+                  aria-label={t('Find in terminal')}
                   className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
                 >
                   <Search className="w-3 h-3" />
@@ -175,8 +178,8 @@ export const DockGroupView: React.FC<DockGroupViewProps> = ({
                 type="button"
                 data-no-drag="true"
                 onClick={() => layoutService.floatViewport(activeVp.id)}
-                title="Float Viewport Window"
-                aria-label={`Float ${activeVp.title}`}
+                title={t('Float Viewport Window')}
+                aria-label={t('Float {name}', { name: viewportTitle(activeVp) })}
                 className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
               >
                 <PictureInPicture2 className="w-3 h-3" />
@@ -237,7 +240,7 @@ export const DockGroupView: React.FC<DockGroupViewProps> = ({
                   key={item.zone}
                   data-drop-group={group.id}
                   data-drop-zone={item.zone}
-                  aria-label={`Dock ${item.label}`}
+                  aria-label={t('Dock {position}', { position: label(item.label) })}
                   className={`absolute ${item.posClass} w-10 h-10 rounded-lg border flex flex-col items-center justify-center text-[10px] font-medium transition-colors ${
                     isSelected
                       ? 'bg-[var(--accent)] text-[#0f111a] border-[var(--accent)]'
@@ -245,7 +248,7 @@ export const DockGroupView: React.FC<DockGroupViewProps> = ({
                   }`}
                 >
                   {item.zone === 'center' && <Layers className="w-3 h-3 mb-0.5" />}
-                  <span>{item.label}</span>
+                  <span>{label(item.label)}</span>
                 </div>
               );
             })}

@@ -129,7 +129,7 @@ export const sftpPlugin = definePlugin({
           <button
             type="button"
             onClick={() => openForHost(context.host!.id, context.host!.defaultPath)}
-            title="Browse Files (SFTP)"
+            title={ctx.t('Browse Files (SFTP)')}
             className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--bg-app)] text-[var(--text-muted)] hover:text-[var(--accent)] flex items-center gap-1"
           >
             <FolderOpen className="w-2.5 h-2.5" />

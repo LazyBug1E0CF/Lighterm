@@ -1,5 +1,6 @@
 import React from 'react';
 import { Layers, Puzzle, Server, Terminal } from 'lucide-react';
+import { useDisplayNames, useI18n } from '../../core/i18n';
 import { isWebRuntime } from '../../core/ipc';
 import { shellService, useShellStore } from '../../core/shellService';
 import { useWebAuthStore } from '../../core/webTransport';
@@ -8,6 +9,8 @@ import { useLayoutStore } from '../../layout/layoutStore';
 import { getThemePreset } from '../../themes/presets';
 
 export const ShellStatusBar: React.FC = () => {
+  const { t, label } = useI18n();
+  const { workspaceName, sessionTitle } = useDisplayNames();
   const activeSessionId = useShellStore((s) => s.activeSessionId);
   const activeSession = useShellStore((s) =>
     activeSessionId ? s.sessions[activeSessionId] : undefined,
@@ -17,8 +20,7 @@ export const ShellStatusBar: React.FC = () => {
   const settings = useShellStore((s) => s.settings);
   const workspaces = useLayoutStore((s) => s.workspaces);
   const activeWorkspaceId = useLayoutStore((s) => s.activeWorkspaceId);
-  const activeWorkspaceName =
-    workspaces.find((w) => w.id === activeWorkspaceId)?.name ?? 'Workspace 1';
+  const activeWorkspace = workspaces.find((w) => w.id === activeWorkspaceId);
 
   const leftSlots = useSlotItems('statusbar:left');
   const rightSlots = useSlotItems('statusbar:right');
@@ -43,7 +45,7 @@ export const ShellStatusBar: React.FC = () => {
       <div className="flex items-center gap-3 min-w-0">
         <div className="flex items-center gap-1 text-[var(--text-muted)] pr-2 border-r border-[var(--border-subtle)] shrink-0">
           <Layers className="w-3 h-3 text-[var(--accent)]" />
-          <span className="truncate max-w-[120px]">{activeWorkspaceName}</span>
+          <span className="truncate max-w-[120px]">{activeWorkspace ? workspaceName(activeWorkspace) : t('Workspace {number}', { number: 1 })}</span>
         </div>
 
         <div className="flex items-center gap-1.5 text-[var(--text-primary)]">
@@ -52,9 +54,9 @@ export const ShellStatusBar: React.FC = () => {
           ) : (
             <Terminal className="w-3 h-3 text-[var(--success)]" />
           )}
-          <span className="truncate">{activeSession?.info.title ?? 'No Active Shell'}</span>
-          <span className="text-[var(--text-muted)]">({status})</span>
-          <span className="text-[var(--text-muted)] hidden md:inline">· {sessionCount} shells</span>
+          <span className="truncate">{activeSession ? sessionTitle(activeSession) : t('No Active Shell')}</span>
+          <span className="text-[var(--text-muted)]">({label(status)})</span>
+          <span className="text-[var(--text-muted)] hidden md:inline">· {t('{count} shells', { count: sessionCount })}</span>
         </div>
 
         {leftSlots.map((slot) => (
@@ -69,7 +71,7 @@ export const ShellStatusBar: React.FC = () => {
 
         {webMode && (
           <span
-            aria-label="Web Connection Status"
+            aria-label={t('Web Connection Status')}
             className="inline-flex items-center gap-1.5 px-1.5 py-0.5 rounded bg-[var(--bg-app)]/70 border border-[var(--border-subtle)]"
           >
             <span
@@ -82,12 +84,12 @@ export const ShellStatusBar: React.FC = () => {
               }`}
             />
             <span>
-              Web ·{' '}
+              {t('Web')} ·{' '}
               {wsStatus === 'connected'
-                ? 'Connected'
+                ? t('Connected')
                 : wsStatus === 'connecting'
-                  ? 'Reconnecting…'
-                  : 'Disconnected'}
+                  ? t('Reconnecting…')
+                  : t('Disconnected')}
             </span>
           </span>
         )}
@@ -99,7 +101,7 @@ export const ShellStatusBar: React.FC = () => {
         >
           <Puzzle className="w-3 h-3 text-[var(--accent)]" />
           <span>
-            {activePluginsCount}/{pluginStatuses.length} Plugins
+            {t('{active}/{count} Plugins', { active: activePluginsCount, count: pluginStatuses.length })}
           </span>
         </button>
 

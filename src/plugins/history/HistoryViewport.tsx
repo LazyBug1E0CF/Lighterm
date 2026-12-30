@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CornerDownLeft, History, Play, Search, Trash2 } from 'lucide-react';
+import { localShellTitle, useI18n } from '../../core/i18n';
 import { shellService } from '../../core/shellService';
 import { usePluginConfig } from '../../kernel';
 import type { ViewportComponentProps } from '../../kernel/types';
@@ -10,6 +11,7 @@ import {
 } from './historyClient';
 
 export const HistoryViewport: React.FC<ViewportComponentProps> = () => {
+  const { t } = useI18n();
   const history = useHistoryPluginStore((s) => s.history);
   const { config: historyConfig } = usePluginConfig('lighterm.history', DEFAULT_HISTORY_CONFIG);
   const [query, setQuery] = useState('');
@@ -27,11 +29,12 @@ export const HistoryViewport: React.FC<ViewportComponentProps> = () => {
     const q = query.trim().toLowerCase();
     const list = q
       ? history.filter(
-          (h) => h.command.toLowerCase().includes(q) || h.hostLabel.toLowerCase().includes(q),
+          (h) => h.command.toLowerCase().includes(q) || h.hostLabel.toLowerCase().includes(q) ||
+            (h.sessionKind === 'local' && localShellTitle(h.hostLabel, t).toLowerCase().includes(q)),
         )
       : history;
     return list.slice(0, maxEntries);
-  }, [history, query, maxEntries]);
+  }, [history, query, maxEntries, t]);
 
   return (
     <div className="h-full flex flex-col">
@@ -42,7 +45,7 @@ export const HistoryViewport: React.FC<ViewportComponentProps> = () => {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search history..."
+            placeholder={t('Search history...')}
             className="w-full h-7 pl-7 pr-2 text-xs rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] outline-none"
           />
         </div>
@@ -50,11 +53,11 @@ export const HistoryViewport: React.FC<ViewportComponentProps> = () => {
           <button
             type="button"
             onClick={() => void historyClient.clear()}
-            title="Clear History"
-            aria-label="Clear History"
+            title={t('Clear History')}
+            aria-label={t('Clear History')}
             className="h-7 px-2 rounded-md text-xs text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--bg-elevated)] shrink-0"
           >
-            Clear
+            {t('Clear')}
           </button>
         )}
       </div>
@@ -65,8 +68,8 @@ export const HistoryViewport: React.FC<ViewportComponentProps> = () => {
             <History className="w-8 h-8 mx-auto mb-2 text-[var(--text-muted)] opacity-50" />
             <p className="text-xs text-[var(--text-muted)]">
               {history.length === 0
-                ? 'Commands executed in terminal sessions appear here.'
-                : 'No matching history entries.'}
+                ? t('Commands executed in terminal sessions appear here.')
+                : t('No matching history entries.')}
             </p>
           </div>
         ) : (
@@ -81,7 +84,7 @@ export const HistoryViewport: React.FC<ViewportComponentProps> = () => {
               <div className="mt-1.5 flex items-center justify-between text-[10px] text-[var(--text-muted)]">
                 <div className="flex items-center gap-1.5 truncate">
                   <span className="px-1.5 py-0.5 rounded bg-[var(--bg-elevated)]">
-                    {item.hostLabel}
+                    {item.sessionKind === 'local' ? localShellTitle(item.hostLabel, t) : item.hostLabel}
                   </span>
                   {item.count > 1 && <span>×{item.count}</span>}
                 </div>
@@ -89,7 +92,7 @@ export const HistoryViewport: React.FC<ViewportComponentProps> = () => {
                   <button
                     type="button"
                     onClick={() => void shellService.sendTextToActiveSession(item.command, true)}
-                    title="Run Command"
+                    title={t('Run Command')}
                     className="p-1 rounded text-[var(--accent)] hover:bg-[var(--accent)]/15"
                   >
                     <Play className="w-3 h-3" />
@@ -97,7 +100,7 @@ export const HistoryViewport: React.FC<ViewportComponentProps> = () => {
                   <button
                     type="button"
                     onClick={() => void shellService.sendTextToActiveSession(item.command, false)}
-                    title="Insert Command"
+                    title={t('Insert Command')}
                     className="p-1 rounded hover:text-[var(--text-primary)]"
                   >
                     <CornerDownLeft className="w-3 h-3" />
@@ -105,7 +108,7 @@ export const HistoryViewport: React.FC<ViewportComponentProps> = () => {
                   <button
                     type="button"
                     onClick={() => void historyClient.remove(item.id)}
-                    title="Delete Entry"
+                    title={t('Delete Entry')}
                     className="p-1 rounded hover:text-[var(--danger)]"
                   >
                     <Trash2 className="w-3 h-3" />

@@ -1,8 +1,10 @@
 import React, { useState } from 'react';
 import { Eye, EyeOff, Loader2, Lock, Terminal } from 'lucide-react';
+import { useI18n } from '../../core/i18n';
 import { useWebAuthStore, webAuth } from '../../core/webTransport';
 
 export const WebAuthGate: React.FC = () => {
+  const { t, feedback } = useI18n();
   const usernameRequired = useWebAuthStore((s) => s.usernameRequired);
   const checking = useWebAuthStore((s) => s.checking);
   const error = useWebAuthStore((s) => s.error);
@@ -39,7 +41,7 @@ export const WebAuthGate: React.FC = () => {
     >
       <div
         role="dialog"
-        aria-label="Lighterm Web Sign In"
+        aria-label={t('Lighterm Web Sign In')}
         className="w-full max-w-sm rounded-xl border shadow-2xl overflow-hidden"
         style={{
           backgroundColor: 'var(--bg-surface)',
@@ -55,11 +57,11 @@ export const WebAuthGate: React.FC = () => {
           </div>
           <div className="min-w-0">
             <h1 className="text-sm font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-              <span>Lighterm Web</span>
+              <span>{t('Lighterm Web')}</span>
               <Lock className="w-3.5 h-3.5 text-[var(--accent)]" />
             </h1>
             <p className="text-[11px] text-[var(--text-muted)]">
-              Sign in to access your terminal &amp; SSH workbench
+              {t('Sign in to access your terminal & SSH workbench')}
             </p>
           </div>
         </div>
@@ -67,21 +69,21 @@ export const WebAuthGate: React.FC = () => {
         <form onSubmit={(e) => void handleSubmit(e)} className="p-5 space-y-3.5 text-xs">
           {usernameRequired && (
             <label className="block">
-              <span className="text-[var(--text-muted)] block mb-1">Username</span>
+              <span className="text-[var(--text-muted)] block mb-1">{t('Username')}</span>
               <input
                 type="text"
                 autoComplete="username"
                 autoFocus
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="Enter username"
+                placeholder={t('Enter username')}
                 className="w-full h-9 px-3 rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:border-[var(--accent)] outline-none"
               />
             </label>
           )}
 
           <label className="block">
-            <span className="text-[var(--text-muted)] block mb-1">Password</span>
+            <span className="text-[var(--text-muted)] block mb-1">{t('Password')}</span>
             <div className="relative">
               <input
                 type={showPassword ? 'text' : 'password'}
@@ -89,12 +91,12 @@ export const WebAuthGate: React.FC = () => {
                 autoFocus={!usernameRequired}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter server access password"
+                placeholder={t('Enter server access password')}
                 className="w-full h-9 pl-3 pr-9 rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] focus:border-[var(--accent)] outline-none"
               />
               <button
                 type="button"
-                aria-label={showPassword ? 'Hide Password' : 'Show Password'}
+                aria-label={showPassword ? t('Hide Password') : t('Show Password')}
                 onClick={() => setShowPassword((v) => !v)}
                 className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
               >
@@ -108,7 +110,7 @@ export const WebAuthGate: React.FC = () => {
               role="alert"
               className="px-3 py-2 rounded-md border border-[var(--danger)]/40 bg-[var(--danger)]/10 text-[var(--danger)] text-[11px]"
             >
-              {displayError}
+              {feedback(displayError)}
             </div>
           )}
 
@@ -122,7 +124,7 @@ export const WebAuthGate: React.FC = () => {
             ) : (
               <Terminal className="w-4 h-4" />
             )}
-            <span>{checking ? 'Signing in…' : 'Sign In'}</span>
+            <span>{checking ? t('Signing in…') : t('Sign In')}</span>
           </button>
         </form>
       </div>

@@ -13,6 +13,7 @@ import {
   Settings,
   X,
 } from 'lucide-react';
+import { useDisplayNames, useI18n } from '../../core/i18n';
 import { isWebRuntime } from '../../core/ipc';
 import { shellService } from '../../core/shellService';
 import { updateService, useUpdateStore } from '../../core/updateService';
@@ -33,6 +34,8 @@ const NON_DRAG_SELECTOR =
   'button, input, textarea, select, a, form, [role="tab"], [data-no-window-drag="true"]';
 
 export const ShellTopBar: React.FC = () => {
+  const { t } = useI18n();
+  const { workspaceName } = useDisplayNames();
   const workspaces = useLayoutStore((s) => s.workspaces);
   const activeWorkspaceId = useLayoutStore((s) => s.activeWorkspaceId);
   const viewports = useLayoutStore((s) => s.viewports);
@@ -126,7 +129,8 @@ export const ShellTopBar: React.FC = () => {
   };
 
   const commitRename = () => {
-    if (editingWsId && editingName.trim()) {
+    const workspace = workspaces.find((ws) => ws.id === editingWsId);
+    if (editingWsId && workspace && editingName.trim() && editingName.trim() !== workspaceName(workspace)) {
       void workspaceManager.renameLiveWorkspace(editingWsId, editingName);
     }
     setEditingWsId(null);
@@ -137,7 +141,7 @@ export const ShellTopBar: React.FC = () => {
     setContextMenu(null);
     lastTabClickRef.current = null;
     setEditingWsId(ws.id);
-    setEditingName(ws.name);
+    setEditingName(workspaceName(ws));
   };
 
   const handleWorkspaceTabClick = (
@@ -220,22 +224,20 @@ export const ShellTopBar: React.FC = () => {
             type="button"
             data-no-window-drag="true"
             onClick={() => updateService.openModal()}
-            aria-label={`Update available: v${updateResult.latestVersion}`}
+            aria-label={t('Update available: v{version}', { version: updateResult.latestVersion })}
             title={
               updateDownloadStatus === 'ready'
-                ? `Update v${updateResult.latestVersion} ready to install — click to review`
+                ? t('Update v{version} ready to install — click to review', { version: updateResult.latestVersion })
                 : updateDownloadStatus === 'downloading'
-                  ? `Downloading update v${updateResult.latestVersion} (${Math.max(
-                      0,
-                      Math.min(100, updateProgress?.progressPercent ?? 0),
-                    )}%)`
+                  ? t('Downloading update v{version} ({percent}%)', { version: updateResult.latestVersion, percent: Math.max( 0, Math.min(100, updateProgress?.progressPercent ?? 0)) })
                   : updateDownloadStatus === 'verifying'
-                    ? `Verifying update v${updateResult.latestVersion}...`
+                    ? t('Verifying update v{version}...', { version: updateResult.latestVersion })
                     : updateDownloadStatus === 'restarting'
-                      ? `Installing update v${updateResult.latestVersion}...`
-                      : `Update available: v${updateResult.latestVersion} (${updateResult.releases.length} ${
-                          updateResult.releases.length === 1 ? 'release' : 'releases'
-                        })`
+                      ? t('Installing update v{version}...', { version: updateResult.latestVersion })
+                      : t(updateResult.releases.length === 1
+                          ? 'Update available: v{version} ({count} release)'
+                          : 'Update available: v{version} ({count} releases)',
+                        { version: updateResult.latestVersion, count: updateResult.releases.length })
             }
             className="relative w-6 h-6 rounded-md border border-[var(--success)]/45 bg-[var(--success)]/15 text-[var(--success)] hover:bg-[var(--success)]/25 flex items-center justify-center shrink-0 transition-colors cursor-pointer"
           >
@@ -251,7 +253,7 @@ export const ShellTopBar: React.FC = () => {
       {/* Upper Workspace Group Tab Strip */}
       <div
         role="tablist"
-        aria-label="Workspaces"
+        aria-label={t('Workspaces')}
         className="flex-1 flex items-center gap-1 overflow-x-auto lighterm-scroll min-w-0"
       >
         {workspaces.map((ws) => {
@@ -287,7 +289,7 @@ export const ShellTopBar: React.FC = () => {
                   layoutService.selectWorkspace(ws.id);
                 }
               }}
-              title="Click to switch workspace · Click twice or right-click to rename"
+              title={t('Click to switch workspace · Click twice or right-click to rename')}
               className={`group flex items-center gap-1 h-7 px-2.5 rounded-md text-xs shrink-0 max-w-[240px] border cursor-pointer transition-colors ${
                 isActive
                   ? 'border-[var(--accent)]/50 bg-[var(--bg-elevated)] text-[var(--text-primary)] font-medium'
@@ -300,7 +302,7 @@ export const ShellTopBar: React.FC = () => {
                   ref={renameInputRef}
                   type="text"
                   autoFocus
-                  aria-label="Rename Workspace"
+                  aria-label={t('Rename Workspace')}
                   value={editingName}
                   onChange={(e) => setEditingName(e.target.value)}
                   onClick={(e) => e.stopPropagation()}
@@ -316,7 +318,7 @@ export const ShellTopBar: React.FC = () => {
                   className="w-24 h-5 px-1 rounded bg-[var(--bg-app)] border border-[var(--accent)] text-xs text-[var(--text-primary)] outline-none"
                 />
               ) : (
-                <span className="truncate">{ws.name}</span>
+                <span className="truncate">{workspaceName(ws)}</span>
               )}
 
               <span className="px-1 py-0 rounded text-[10px] font-mono bg-[var(--bg-app)]/80 text-[var(--text-muted)] shrink-0">
@@ -327,8 +329,8 @@ export const ShellTopBar: React.FC = () => {
                 <>
                   <button
                     type="button"
-                    aria-label={`Rename ${ws.name}`}
-                    title="Rename Workspace"
+                    aria-label={t('Rename {name}', { name: workspaceName(ws) })}
+                    title={t('Rename Workspace')}
                     onClick={(e) => {
                       e.stopPropagation();
                       startRenaming(ws);
@@ -339,8 +341,8 @@ export const ShellTopBar: React.FC = () => {
                   </button>
                   <button
                     type="button"
-                    aria-label={`Save ${ws.name}`}
-                    title={isSaved ? 'Update Saved Workspace' : 'Save Workspace'}
+                    aria-label={t('Save {name}', { name: workspaceName(ws) })}
+                    title={isSaved ? t('Update Saved Workspace') : t('Save Workspace')}
                     onClick={(e) => {
                       e.stopPropagation();
                       void workspaceManager.saveWorkspace(ws.id);
@@ -363,7 +365,7 @@ export const ShellTopBar: React.FC = () => {
               {(workspaces.length > 1 || isSaved) && (
                 <button
                   type="button"
-                  aria-label={`Close ${ws.name}`}
+                  aria-label={t('Close {name}', { name: workspaceName(ws) })}
                   onClick={(e) => {
                     e.stopPropagation();
                     layoutService.closeWorkspace(ws.id);
@@ -381,7 +383,7 @@ export const ShellTopBar: React.FC = () => {
           <div
             ref={contextMenuRef}
             role="menu"
-            aria-label="Workspace Tab Context Menu"
+            aria-label={t('Workspace Tab Context Menu')}
             data-no-window-drag="true"
             style={{
               left: contextMenu.x,
@@ -400,7 +402,7 @@ export const ShellTopBar: React.FC = () => {
               }}
               className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
             >
-              <Pencil className="w-3.5 h-3.5" /> Rename
+              <Pencil className="w-3.5 h-3.5" /> {t('Rename')}
             </button>
             <button
               type="button"
@@ -414,11 +416,11 @@ export const ShellTopBar: React.FC = () => {
             >
               {contextWorkspace.savedWorkspaceId ? (
                 <>
-                  <BookmarkCheck className="w-3.5 h-3.5 text-[var(--accent)]" /> Update Saved Workspace
+                  <BookmarkCheck className="w-3.5 h-3.5 text-[var(--accent)]" /> {t('Update Saved Workspace')}
                 </>
               ) : (
                 <>
-                  <Bookmark className="w-3.5 h-3.5" /> Save Workspace
+                  <Bookmark className="w-3.5 h-3.5" /> {t('Save Workspace')}
                 </>
               )}
             </button>
@@ -435,7 +437,7 @@ export const ShellTopBar: React.FC = () => {
                   }}
                   className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--danger)] hover:bg-[var(--accent)]/20"
                 >
-                  <X className="w-3.5 h-3.5" /> Close Workspace
+                  <X className="w-3.5 h-3.5" /> {t('Close Workspace')}
                 </button>
               </>
             )}
@@ -445,8 +447,8 @@ export const ShellTopBar: React.FC = () => {
         <button
           type="button"
           onClick={handleNewWorkspace}
-          title="New Workspace"
-          aria-label="New Workspace"
+          title={t('New Workspace')}
+          aria-label={t('New Workspace')}
           className="h-7 w-7 rounded-md flex items-center justify-center shrink-0 text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors"
         >
           <Plus className="w-3.5 h-3.5" />
@@ -460,7 +462,7 @@ export const ShellTopBar: React.FC = () => {
           value={quickInput}
           onChange={(e) => setQuickInput(e.target.value)}
           placeholder="ssh user@host[:port]"
-          aria-label="Quick SSH Connect"
+          aria-label={t('Quick SSH Connect')}
           className="w-44 lg:w-52 h-7 px-2.5 text-xs rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] outline-none"
         />
       </form>
@@ -474,8 +476,8 @@ export const ShellTopBar: React.FC = () => {
         <button
           type="button"
           onClick={() => layoutService.resetLayoutPreservingViewports()}
-          title="Reset Docked Layout"
-          aria-label="Reset Layout"
+          title={t('Reset Docked Layout')}
+          aria-label={t('Reset Layout')}
           className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors"
         >
           <LayoutGrid className="w-3.5 h-3.5" />
@@ -484,19 +486,19 @@ export const ShellTopBar: React.FC = () => {
         <button
           type="button"
           onClick={() => shellService.setPluginManagerOpen(true)}
-          title="Plugin Manager (Ctrl+Shift+X)"
-          aria-label="Manage Plugins"
+          title={t('Plugin Manager (Ctrl+Shift+X)')}
+          aria-label={t('Manage Plugins')}
           className="h-7 px-2 rounded-md flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors"
         >
           <Puzzle className="w-3.5 h-3.5 text-[var(--accent)]" />
-          <span className="hidden xl:inline">Plugins ({activePluginsCount})</span>
+          <span className="hidden xl:inline">{t('Plugins ({count})', { count: activePluginsCount })}</span>
         </button>
 
         <button
           type="button"
           onClick={() => shellService.setCommandPaletteOpen(true)}
-          title="Command Palette (Ctrl+Shift+P)"
-          aria-label="Command Palette"
+          title={t('Command Palette (Ctrl+Shift+P)')}
+          aria-label={t('Command Palette')}
           className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors"
         >
           <Command className="w-3.5 h-3.5" />
@@ -505,8 +507,8 @@ export const ShellTopBar: React.FC = () => {
         <button
           type="button"
           onClick={() => shellService.setSettingsModalOpen(true)}
-          title="Settings (Ctrl+,)"
-          aria-label="Settings"
+          title={t('Settings (Ctrl+,)')}
+          aria-label={t('Settings')}
           className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors"
         >
           <Settings className="w-4 h-4" />
@@ -516,12 +518,12 @@ export const ShellTopBar: React.FC = () => {
           <button
             type="button"
             onClick={() => void webAuth.logout()}
-            title="Sign Out"
-            aria-label="Sign Out"
+            title={t('Sign Out')}
+            aria-label={t('Sign Out')}
             className="h-7 px-2 rounded-md flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--bg-elevated)] transition-colors"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">Sign Out</span>
+            <span className="hidden lg:inline">{t('Sign Out')}</span>
           </button>
         )}
       </div>

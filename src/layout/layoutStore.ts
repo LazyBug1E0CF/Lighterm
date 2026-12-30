@@ -118,14 +118,15 @@ function createInitialRightDrawer(): DrawerState {
 }
 
 function createEmptyWorkspace(
-  name = 'Workspace 1',
-  id = 'ws-1',
-  savedWorkspaceId: string | null = null,
+  name: string,
+  id: string,
+  defaultNumber?: number,
 ): WorkspaceState {
   return {
     id,
     name,
-    savedWorkspaceId,
+    defaultNumber,
+    savedWorkspaceId: null,
     dockRoot: null,
     floating: [],
     activeViewportId: null,
@@ -320,7 +321,7 @@ function clampFloatRect(
   return { x, y, width, height };
 }
 
-const initialWorkspace = createEmptyWorkspace('Workspace 1', 'ws-1');
+const initialWorkspace = createEmptyWorkspace('Workspace 1', 'ws-1', 1);
 
 export const useLayoutStore = create<LayoutStoreState>(() => ({
   viewports: {},
@@ -432,7 +433,7 @@ export class LayoutService {
   createWorkspace(name?: string): WorkspaceState {
     workspaceSeq += 1;
     const cleanName = name?.trim() || `Workspace ${workspaceSeq}`;
-    const ws = createEmptyWorkspace(cleanName, makeUuid('ws'));
+    const ws = createEmptyWorkspace(cleanName, makeUuid('ws'), name?.trim() ? undefined : workspaceSeq);
     const snap = captureLayoutSnapshot('workspace', 1);
 
     useLayoutStore.setState((state) => ({
@@ -484,7 +485,7 @@ export class LayoutService {
     if (!clean) return;
     useLayoutStore.setState((state) => ({
       workspaces: state.workspaces.map((ws) =>
-        ws.id === workspaceId ? { ...ws, name: clean } : ws,
+        ws.id === workspaceId ? { ...ws, name: clean, defaultNumber: undefined } : ws,
       ),
     }));
   }
@@ -634,6 +635,7 @@ export class LayoutService {
       const resetWs: WorkspaceState = {
         ...target,
         name: closingSnapshot.savedWorkspaceId ? 'Workspace 1' : target.name,
+        defaultNumber: closingSnapshot.savedWorkspaceId ? 1 : target.defaultNumber,
         savedWorkspaceId: null,
         dockRoot: null,
         floating: [],
@@ -1758,7 +1760,7 @@ export class LayoutService {
     lastAutoCollapseAt = { left: 0, right: 0 };
     beforeWorkspaceCloseListeners.clear();
     resetLayoutAnimatorForTesting();
-    const resetWs = createEmptyWorkspace('Workspace 1', 'ws-1');
+    const resetWs = createEmptyWorkspace('Workspace 1', 'ws-1', 1);
     useLayoutStore.setState({
       viewports: {},
       leftDrawer: {

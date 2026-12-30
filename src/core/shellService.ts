@@ -22,6 +22,7 @@ import {
   readLs,
   writeLs,
 } from './ipc';
+import { tr } from './i18n';
 import { useWebAuthStore } from './webTransport';
 
 const LS_HOSTS = 'lighterm:hosts';
@@ -134,16 +135,16 @@ export function getFallbackLocalShells(): LocalShellProfile[] {
   ];
 }
 
-export function formatRelativeTime(ts: number): string {
+export function formatRelativeTime(ts: number, locale?: string): string {
   const diffMs = Math.max(0, Date.now() - ts);
   const mins = Math.floor(diffMs / 60_000);
-  if (mins < 1) return 'Just now';
-  if (mins < 60) return `${mins}m ago`;
+  if (mins < 1) return tr('Just now');
+  if (mins < 60) return tr('{minutes}m ago', { minutes: mins });
   const hours = Math.floor(mins / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return tr('{hours}h ago', { hours });
   const days = Math.floor(hours / 24);
-  if (days < 30) return `${days}d ago`;
-  return new Date(ts).toLocaleDateString();
+  if (days < 30) return tr('{days}d ago', { days });
+  return new Date(ts).toLocaleDateString(locale);
 }
 
 export function resolveRecentHostEntry(
@@ -594,8 +595,8 @@ function handleMockCommand(session: MockSession, rawCmd: string): void {
   }
   if (cmd === 'help') {
     out =
-      'Lighterm Demo Shell Commands: help, pwd, ls, whoami, uname -a, clear\r\n' +
-      '(Run inside Tauri desktop app for full native PTY, SSH2, and plugin backend.)';
+      tr('Lighterm Demo Shell Commands: help, pwd, ls, whoami, uname -a, clear') + '\r\n' +
+      tr('(Run inside Tauri desktop app for full native PTY, SSH2, and plugin backend.)');
   } else if (cmd === 'pwd') {
     out = session.cwd;
   } else if (cmd === 'ls' || cmd.startsWith('ls ')) {
@@ -610,7 +611,7 @@ function handleMockCommand(session: MockSession, rawCmd: string): void {
   } else if (cmd.startsWith('echo ')) {
     out = cmd.slice(5);
   } else {
-    out = `Executed: ${cmd}`;
+    out = tr('Executed: {command}', { command: cmd });
   }
 
   emit(`\r\n${out}\r\n${session.prompt}`);
@@ -717,7 +718,7 @@ export class ShellService {
         dispatchOutput(
           info.id,
           utf8ToBase64(
-            `\x1b[1;34mLighterm Preview Terminal\x1b[0m (Browser mode — type \x1b[33mhelp\x1b[0m)\r\n${prompt}`,
+            `\x1b[1;34m${tr('Lighterm Preview Terminal')}\x1b[0m (${tr('Browser mode — type {help}', { help: '\x1b[33mhelp\x1b[0m' })})\r\n${prompt}`,
           ),
         );
       }
@@ -871,7 +872,7 @@ export class ShellService {
         dispatchOutput(
           info.id,
           utf8ToBase64(
-            `\x1b[1;32mConnected to ${user}@${hostLabel}:${resolvedHost?.port ?? 22}\x1b[0m\r\n${prompt}`,
+            `\x1b[1;32m${tr('Connected to {host}', { host: `${user}@${hostLabel}:${resolvedHost?.port ?? 22}` })}\x1b[0m\r\n${prompt}`,
           ),
         );
       }
@@ -1579,7 +1580,7 @@ export const formatSessionHostLabel = (session: ShellSessionRecord | null): stri
 };
 
 export const getSessionKindLabel = (kind: SessionKind): string =>
-  kind === 'ssh' ? 'SSH' : 'Local';
+  kind === 'ssh' ? 'SSH' : tr('Local');
 
 if (import.meta.hot) {
   import.meta.hot.accept(() => {

@@ -1,4 +1,5 @@
 import React from 'react';
+import { useI18n } from '../../core/i18n';
 import { isWebRuntime } from '../../core/ipc';
 import { useWindowStore, windowControls } from '../../core/windowControls';
 
@@ -48,27 +49,28 @@ const WinCloseGlyph: React.FC = () => (
 );
 
 export const WindowControls: React.FC = () => {
+  const { t } = useI18n();
   const platform = useWindowStore((s) => s.platform);
   const maximized = useWindowStore((s) => s.maximized);
   const focused = useWindowStore((s) => s.focused);
 
   if (isWebRuntime()) return null;
 
-  const maximizeLabel = maximized ? 'Restore Window' : 'Maximize Window';
-  const maximizeTitle = maximized ? 'Restore' : 'Maximize';
+  const maximizeLabel = maximized ? t('Restore Window') : t('Maximize Window');
+  const maximizeTitle = maximized ? t('Restore') : t('Maximize');
 
   if (platform === 'macos') {
     return (
       <div
         role="group"
-        aria-label="Window Controls"
+        aria-label={t('Window Controls')}
         data-no-window-drag="true"
         className="group/mac flex items-center gap-2 pr-2.5 mr-0.5 border-r border-[var(--border-subtle)] shrink-0"
       >
         <button
           type="button"
-          aria-label="Close Window"
-          title="Close"
+          aria-label={t('Close Window')}
+          title={t('Close')}
           onClick={() => windowControls.close()}
           className={`w-3 h-3 rounded-full flex items-center justify-center border transition-colors ${
             focused
@@ -94,8 +96,8 @@ export const WindowControls: React.FC = () => {
 
         <button
           type="button"
-          aria-label="Minimize Window"
-          title="Minimize"
+          aria-label={t('Minimize Window')}
+          title={t('Minimize')}
           onClick={() => windowControls.minimize()}
           className={`w-3 h-3 rounded-full flex items-center justify-center border transition-colors ${
             focused
@@ -162,7 +164,7 @@ export const WindowControls: React.FC = () => {
     return (
       <div
         role="group"
-        aria-label="Window Controls"
+        aria-label={t('Window Controls')}
         data-no-window-drag="true"
         className={`flex items-center gap-1.5 pl-2 border-l border-[var(--border-subtle)] shrink-0 ${
           focused ? 'opacity-100' : 'opacity-65'
@@ -170,8 +172,8 @@ export const WindowControls: React.FC = () => {
       >
         <button
           type="button"
-          aria-label="Minimize Window"
-          title="Minimize"
+          aria-label={t('Minimize Window')}
+          title={t('Minimize')}
           onClick={() => windowControls.minimize()}
           className="w-6 h-6 rounded-full flex items-center justify-center bg-[var(--bg-elevated)]/80 hover:bg-white/15 text-[var(--text-primary)] transition-colors"
         >
@@ -188,8 +190,8 @@ export const WindowControls: React.FC = () => {
         </button>
         <button
           type="button"
-          aria-label="Close Window"
-          title="Close"
+          aria-label={t('Close Window')}
+          title={t('Close')}
           onClick={() => windowControls.close()}
           className="w-6 h-6 rounded-full flex items-center justify-center bg-[var(--bg-elevated)]/80 hover:bg-[var(--danger)] hover:text-white text-[var(--text-primary)] transition-colors"
         >
@@ -203,7 +205,7 @@ export const WindowControls: React.FC = () => {
   return (
     <div
       role="group"
-      aria-label="Window Controls"
+      aria-label={t('Window Controls')}
       data-no-window-drag="true"
       className={`flex items-stretch h-full shrink-0 ml-1 border-l border-[var(--border-subtle)]/70 ${
         focused ? 'text-[var(--text-primary)]' : 'text-[var(--text-muted)]'
@@ -211,8 +213,8 @@ export const WindowControls: React.FC = () => {
     >
       <button
         type="button"
-        aria-label="Minimize Window"
-        title="Minimize"
+        aria-label={t('Minimize Window')}
+        title={t('Minimize')}
         onClick={() => windowControls.minimize()}
         className="w-11 h-full flex items-center justify-center hover:bg-white/10 active:bg-white/15 transition-colors"
       >
@@ -229,8 +231,8 @@ export const WindowControls: React.FC = () => {
       </button>
       <button
         type="button"
-        aria-label="Close Window"
-        title="Close"
+        aria-label={t('Close Window')}
+        title={t('Close')}
         onClick={() => windowControls.close()}
         className="w-11 h-full flex items-center justify-center hover:bg-[#e81123] hover:text-white active:bg-[#f1707a] active:text-black transition-colors"
       >

@@ -1,3 +1,4 @@
+import { useI18n } from '../../core/i18n';
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown } from 'lucide-react';
 
@@ -23,9 +24,10 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
   value,
   options,
   onChange,
-  placeholder = 'Select an option...',
+  placeholder,
   className = '',
 }) => {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [openUpward, setOpenUpward] = useState(false);
   const [highlightedIdx, setHighlightedIdx] = useState(0);
@@ -126,7 +128,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
         <span className="flex items-center gap-2 min-w-0 flex-1">
           {selectedOption?.icon && <span className="shrink-0 flex items-center">{selectedOption.icon}</span>}
           <span className="truncate font-medium">
-            {selectedOption ? selectedOption.label : placeholder}
+            {selectedOption ? selectedOption.label : placeholder ?? t('Select an option...')}
           </span>
           {selectedOption?.badge && (
             <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--accent)]/15 text-[var(--accent)] shrink-0">
@@ -144,7 +146,7 @@ export const CustomSelect: React.FC<CustomSelectProps> = ({
       {open && (
         <div
           role="listbox"
-          aria-label={`${ariaLabel} options`}
+          aria-label={t('{label} options', { label: ariaLabel })}
           onKeyDown={handleKeyDown}
           style={{
             backgroundColor: 'var(--bg-elevated)',

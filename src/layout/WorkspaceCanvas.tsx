@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Minimize2, Terminal } from 'lucide-react';
+import { useDisplayNames, useI18n } from '../core/i18n';
 import { isWebRuntime } from '../core/ipc';
 import { shellService, useShellStore } from '../core/shellService';
 import { useWebAuthStore } from '../core/webTransport';
@@ -101,6 +102,8 @@ function previewStyleForSnap(snap: SnapTarget | null): React.CSSProperties | nul
 }
 
 const WorkspaceShellToolbar: React.FC = () => {
+  const { t } = useI18n();
+  const { viewportTitle } = useDisplayNames();
   const dockRoot = useLayoutStore((s) => s.dockRoot);
   const floating = useLayoutStore((s) => s.floating);
   const viewports = useLayoutStore((s) => s.viewports);
@@ -123,7 +126,7 @@ const WorkspaceShellToolbar: React.FC = () => {
 
   return (
     <div
-      aria-label="Workspace Shell Toolbar"
+      aria-label={t('Workspace Shell Toolbar')}
       className="lighterm-toolbar-enter h-8 px-2 flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] shrink-0 select-none"
       style={{ backgroundColor: 'var(--bg-surface)' }}
     >
@@ -161,7 +164,7 @@ const WorkspaceShellToolbar: React.FC = () => {
                 style={{ backgroundColor: dotColor }}
               />
               <Terminal className="w-3 h-3 shrink-0 text-[var(--accent)]" />
-              <span className="truncate">{vp.title}</span>
+              <span className="truncate">{viewportTitle(vp)}</span>
             </button>
           );
         })}
@@ -175,6 +178,8 @@ const WorkspaceShellToolbar: React.FC = () => {
 };
 
 export const WorkspaceCanvas: React.FC = () => {
+  const { t, label } = useI18n();
+  const { viewportTitle, viewportLabel } = useDisplayNames();
   const dockRoot = useLayoutStore((s) => s.dockRoot);
   const floating = useLayoutStore((s) => s.floating);
   const viewports = useLayoutStore((s) => s.viewports);
@@ -442,15 +447,15 @@ export const WorkspaceCanvas: React.FC = () => {
                 className="h-8 px-3 flex items-center justify-between border-b border-[var(--border-subtle)] text-xs shrink-0"
                 style={{ backgroundColor: 'var(--bg-elevated)' }}
               >
-                <span className="font-medium text-[var(--text-primary)]">{maximizedVp.title}</span>
+                <span className="font-medium text-[var(--text-primary)]">{viewportTitle(maximizedVp)}</span>
                 <button
                   type="button"
                   onClick={() => layoutService.toggleMaximize(maximizedVp.id)}
-                  aria-label="Restore Maximized Viewport"
+                  aria-label={t('Restore Maximized Viewport')}
                   className="px-2 py-0.5 rounded bg-[var(--bg-surface)] text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center gap-1"
                 >
                   <Minimize2 className="w-3 h-3" />
-                  Restore
+                  {t('Restore')}
                 </button>
               </div>
               <div className="flex-1 flex flex-col min-w-0 min-h-0">
@@ -535,7 +540,7 @@ export const WorkspaceCanvas: React.FC = () => {
                   <div
                     key={edge}
                     data-drop-edge={edge}
-                    aria-label={`Snap Edge ${edge}`}
+                    aria-label={t('Snap Edge {edge}', { edge: label(edge) })}
                     className={`absolute z-40 ${pos} transition-colors ${
                       active
                         ? 'bg-[var(--accent)]/40 border-2 border-[var(--accent)]'
@@ -565,10 +570,12 @@ export const WorkspaceCanvas: React.FC = () => {
           style={{ left: dragState.currentX + 12, top: dragState.currentY + 12 }}
           className="fixed z-50 pointer-events-none px-2.5 py-1 rounded-md border border-[var(--accent)] bg-[var(--bg-elevated)]/95 text-xs text-[var(--text-primary)] shadow-lg"
         >
-          {dragState.tearOff?.title ??
-            (dragState.tearOff ? descriptors[dragState.tearOff.typeId]?.title : undefined) ??
-            viewports[dragState.viewportId]?.title ??
-            'Viewport'}
+          {dragState.tearOff && descriptors[dragState.tearOff.typeId] &&
+            (!dragState.tearOff.title || dragState.tearOff.title === descriptors[dragState.tearOff.typeId].title)
+            ? viewportLabel(descriptors[dragState.tearOff.typeId])
+            : dragState.tearOff?.title ?? (viewports[dragState.viewportId]
+                ? viewportTitle(viewports[dragState.viewportId])
+                : t('Viewport'))}
         </div>
       )}
     </div>

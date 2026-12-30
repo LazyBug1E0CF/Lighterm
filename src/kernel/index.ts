@@ -1,5 +1,6 @@
 export {
   KernelProvider,
+  useI18n,
   useCommands,
   useKernel,
   useKernelSnapshot,
@@ -10,6 +11,7 @@ export {
   useViewportDescriptors,
 } from './KernelContext';
 export {
+  defineLanguagePack,
   definePlugin,
   isValidPluginId,
   PLUGIN_ID_PATTERN,
@@ -17,6 +19,7 @@ export {
   pluginKernel,
   validatePluginDefinition,
 } from './PluginKernel';
+export type { LanguagePack } from '../core/language';
 export {
   VIEWPORT_POSITION_LABELS,
   VIEWPORT_POSITIONS,

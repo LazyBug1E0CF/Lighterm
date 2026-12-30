@@ -11,6 +11,7 @@ import {
   PanelRight,
   PictureInPicture2,
 } from 'lucide-react';
+import { useI18n } from '../core/i18n';
 import { layoutService, useLayoutStore } from './layoutStore';
 import type { DockEdge } from './types';
 
@@ -20,6 +21,7 @@ interface ViewportPositionMenuProps {
 }
 
 export const ViewportPositionMenu: React.FC<ViewportPositionMenuProps> = ({ viewportId }) => {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const maximizedViewportId = useLayoutStore((s) => s.maximizedViewportId);
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -51,8 +53,8 @@ export const ViewportPositionMenu: React.FC<ViewportPositionMenuProps> = ({ view
           e.stopPropagation();
           setOpen((v) => !v);
         }}
-        title="Move / Dock / Drawer / Float Viewport"
-        aria-label="Position Viewport"
+        title={t('Move / Dock / Drawer / Float Viewport')}
+        aria-label={t('Position Viewport')}
         className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
       >
         <Move className="w-3 h-3" />
@@ -61,7 +63,7 @@ export const ViewportPositionMenu: React.FC<ViewportPositionMenuProps> = ({ view
       {open && (
         <div
           role="menu"
-          aria-label="Viewport Position Options"
+          aria-label={t('Viewport Position Options')}
           onClick={(e) => e.stopPropagation()}
           className="lighterm-pop-enter absolute right-0 top-full mt-1 z-50 w-48 py-1 rounded-lg border shadow-xl text-xs"
           style={{
@@ -80,7 +82,7 @@ export const ViewportPositionMenu: React.FC<ViewportPositionMenuProps> = ({ view
               className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
             >
               <PanelLeft className="w-3.5 h-3.5 text-[var(--accent)]" />
-              Move to Left Drawer
+              {t('Move to Left Drawer')}
             </button>
           )}
           {location !== 'right-drawer' && (
@@ -94,7 +96,7 @@ export const ViewportPositionMenu: React.FC<ViewportPositionMenuProps> = ({ view
               className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
             >
               <PanelRight className="w-3.5 h-3.5 text-[var(--accent)]" />
-              Move to Right Drawer
+              {t('Move to Right Drawer')}
             </button>
           )}
           {location !== 'floating' && (
@@ -108,7 +110,7 @@ export const ViewportPositionMenu: React.FC<ViewportPositionMenuProps> = ({ view
               className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
             >
               <PictureInPicture2 className="w-3.5 h-3.5 text-[var(--accent)]" />
-              Float Window
+              {t('Float Window')}
             </button>
           )}
           <div className="my-1 border-t border-[var(--border-subtle)]" />
@@ -119,7 +121,7 @@ export const ViewportPositionMenu: React.FC<ViewportPositionMenuProps> = ({ view
             className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
           >
             <ArrowLeftToLine className="w-3.5 h-3.5" />
-            Dock Left
+            {t('Dock Left')}
           </button>
           <button
             type="button"
@@ -128,7 +130,7 @@ export const ViewportPositionMenu: React.FC<ViewportPositionMenuProps> = ({ view
             className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
           >
             <ArrowRightToLine className="w-3.5 h-3.5" />
-            Dock Right
+            {t('Dock Right')}
           </button>
           <button
             type="button"
@@ -137,7 +139,7 @@ export const ViewportPositionMenu: React.FC<ViewportPositionMenuProps> = ({ view
             className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
           >
             <ArrowUpToLine className="w-3.5 h-3.5" />
-            Dock Top
+            {t('Dock Top')}
           </button>
           <button
             type="button"
@@ -146,7 +148,7 @@ export const ViewportPositionMenu: React.FC<ViewportPositionMenuProps> = ({ view
             className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
           >
             <ArrowDownToLine className="w-3.5 h-3.5" />
-            Dock Bottom
+            {t('Dock Bottom')}
           </button>
           <div className="my-1 border-t border-[var(--border-subtle)]" />
           <button
@@ -161,12 +163,12 @@ export const ViewportPositionMenu: React.FC<ViewportPositionMenuProps> = ({ view
             {isMaximized ? (
               <>
                 <Minimize2 className="w-3.5 h-3.5" />
-                Restore Size
+                {t('Restore Size')}
               </>
             ) : (
               <>
                 <Maximize2 className="w-3.5 h-3.5" />
-                Maximize
+                {t('Maximize')}
               </>
             )}
           </button>

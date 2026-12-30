@@ -314,7 +314,8 @@ pub fn extract_sfx_to_dir<F>(
 where
     F: FnMut(f64, &str),
 {
-    on_progress(0.05, "正在校验安装包完整性 (CRC32)...");
+    use crate::i18n::tr;
+    on_progress(0.05, tr("Verifying installer integrity (CRC32)…"));
     let mut file = File::open(exe_path)
         .map_err(|e| format!("Failed opening installer executable: {e}"))?;
     verify_payload_crc(&mut file, trailer)?;
@@ -355,7 +356,7 @@ where
         let mut out_file = create_file_with_retry(&dest_path)
             .map_err(|e| format!("Failed creating '{}': {e}", dest_path.display()))?;
 
-        let status_msg = format!("正在释放 {rel_str}...");
+        let status_msg = tr("Extracting {path}…").replace("{path}", &rel_str);
         on_progress(
             0.10 + 0.72 * (written_total as f64 / total_bytes as f64),
             &status_msg,
@@ -382,7 +383,7 @@ where
     }
 
     // Write clean stub bytes [0..stub_len] as uninstall.exe.
-    on_progress(0.85, "正在生成独立卸载程序 uninstall.exe...");
+    on_progress(0.85, tr("Creating uninstall.exe…"));
     file.seek(SeekFrom::Start(0))
         .map_err(|e| format!("Failed seeking stub start: {e}"))?;
     let uninstall_path = target_dir.join(UNINSTALL_EXE_NAME);

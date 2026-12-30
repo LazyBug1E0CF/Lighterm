@@ -9,6 +9,7 @@ export type { QuickShellLayoutPreset };
 export interface WorkspaceState {
   id: string;
   name: string;
+  defaultNumber?: number;
   savedWorkspaceId?: string | null;
   dockRoot: DockNode | null;
   floating: FloatingViewportItem[];

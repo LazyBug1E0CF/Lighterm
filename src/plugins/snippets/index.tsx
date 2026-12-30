@@ -5,6 +5,7 @@ import type { LayoutService } from '../../layout/layoutStore';
 import type { Snippet } from '../../types';
 import {
   DEFAULT_SNIPPETS_CONFIG,
+  snippetTitle,
   snippetsClient,
   type SnippetsPluginConfig,
 } from './snippetsClient';
@@ -69,6 +70,7 @@ export const snippetsPlugin = definePlugin({
           id: `snip-${s.id}`,
           group: 'Snippet',
           label: s.title,
+          display: (t) => ({ label: snippetTitle(s, t), subtitle: s.command }),
           subtitle: s.command,
           run: () => shell.sendTextToActiveSession(s.command, s.autoExecute),
         }),

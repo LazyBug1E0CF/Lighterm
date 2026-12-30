@@ -33,6 +33,7 @@ use crate::config::{
     append_to_user_path, remove_from_user_path, resolve_existing_install_options, InstallOptions,
     APP_EXE_NAME, APP_NAME, APP_VERSION, MANIFEST_FILE_NAME, UNINSTALL_EXE_NAME,
 };
+use crate::i18n::tr;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const UNINSTALL_REG_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Lighterm";
@@ -381,7 +382,7 @@ fn set_context_menu_entries(target_exe: &Path, enabled: bool) -> Result<(), Stri
             .create_subkey(base_subkey)
             .map_err(|e| format!("Failed creating context menu key '{base_subkey}': {e}"))?;
         shell_key
-            .set_value("", &"在此处打开 Lighterm")
+            .set_value("", &tr("Open Lighterm here"))
             .and_then(|_| shell_key.set_value("Icon", &icon_val))
             .map_err(|e| format!("Failed configuring context menu key '{base_subkey}': {e}"))?;
 
@@ -444,14 +445,14 @@ pub fn apply_install_integrations(
     let uninstall_exe = install_dir.join(UNINSTALL_EXE_NAME);
 
     if touch_system_integration {
-        on_progress(0.90, "正在创建快捷方式与系统集成...");
+        on_progress(0.90, tr("Creating shortcuts and system integrations…"));
         if let Some(desktop_lnk) = desktop_shortcut_path() {
             if options.desktop_shortcut {
                 create_shortcut(
                     &desktop_lnk,
                     &target_exe,
                     &install_dir,
-                    "Lighterm Terminal & SSH/SFTP Workbench",
+                    tr("Lighterm Terminal & SSH/SFTP Workbench"),
                 )?;
             } else {
                 let _ = fs::remove_file(&desktop_lnk);
@@ -464,7 +465,7 @@ pub fn apply_install_integrations(
                     &start_lnk,
                     &target_exe,
                     &install_dir,
-                    "Lighterm Terminal & SSH/SFTP Workbench",
+                    tr("Lighterm Terminal & SSH/SFTP Workbench"),
                 )?;
             } else {
                 let _ = fs::remove_file(&start_lnk);
@@ -474,7 +475,7 @@ pub fn apply_install_integrations(
         update_user_path(&install_dir, options.add_to_path)?;
         set_context_menu_entries(&target_exe, options.context_menu)?;
 
-        on_progress(0.95, "正在注册 Windows 卸载信息...");
+        on_progress(0.95, tr("Registering the uninstaller with Windows…"));
         write_uninstall_registry(
             &install_dir,
             &target_exe,
@@ -493,7 +494,7 @@ pub fn apply_install_integrations(
     fs::write(install_dir.join(MANIFEST_FILE_NAME), manifest_json)
         .map_err(|e| format!("Failed writing install manifest: {e}"))?;
 
-    on_progress(1.0, "安装完成");
+    on_progress(1.0, tr("Installation complete"));
     Ok(())
 }
 
@@ -533,10 +534,10 @@ pub fn run_uninstall(
 ) -> Result<(), String> {
     let target_exe = install_dir.join(APP_EXE_NAME);
 
-    on_progress(0.15, "正在检查目标程序是否已退出...");
+    on_progress(0.15, tr("Checking that Lighterm has exited…"));
     wait_for_target_release(&target_exe, wait_pid)?;
 
-    on_progress(0.40, "正在移除应用程序文件...");
+    on_progress(0.40, tr("Removing application files…"));
     if target_exe.exists() {
         fs::remove_file(&target_exe)
             .map_err(|e| format!("Failed removing '{}': {e}", target_exe.display()))?;
@@ -547,7 +548,7 @@ pub fn run_uninstall(
     }
 
     if touch_system_integration {
-        on_progress(0.65, "正在清理快捷方式、PATH 与注册表项...");
+        on_progress(0.65, tr("Removing shortcuts, PATH and registry entries…"));
         if let Some(desktop_lnk) = desktop_shortcut_path() {
             let _ = fs::remove_file(desktop_lnk);
         }
@@ -562,7 +563,7 @@ pub fn run_uninstall(
     }
 
     if purge_user_data {
-        on_progress(0.85, "正在清理个人配置与主机数据...");
+        on_progress(0.85, tr("Deleting personal settings and host data…"));
         if let Some(roaming) = dirs::data_dir() {
             let _ = fs::remove_dir_all(roaming.join("com.lighterm.app"));
         }
@@ -585,7 +586,7 @@ pub fn run_uninstall(
         }
     }
 
-    on_progress(1.0, "卸载完成");
+    on_progress(1.0, tr("Uninstall complete"));
     Ok(())
 }
 

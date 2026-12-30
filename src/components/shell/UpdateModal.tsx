@@ -8,6 +8,8 @@ import {
   Loader2,
   X,
 } from 'lucide-react';
+import type { Translate } from '../../core/language';
+import { useI18n } from '../../core/i18n';
 import { hasBackendRuntime, isWebRuntime } from '../../core/ipc';
 import { updateService, useUpdateStore } from '../../core/updateService';
 
@@ -23,11 +25,11 @@ function formatBytes(bytes: number): string {
   return `${val >= 10 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
 }
 
-function formatDate(raw?: string | null): string {
+function formatDate(locale: string, raw?: string | null): string {
   if (!raw) return '';
   const ts = Date.parse(raw);
   if (!Number.isFinite(ts)) return raw;
-  return new Date(ts).toLocaleDateString('en-US', {
+  return new Date(ts).toLocaleDateString(locale, {
     year: 'numeric',
     month: 'short',
     day: 'numeric',
@@ -68,7 +70,7 @@ function badgeClassForKind(kind: string): string {
   return 'bg-[var(--bg-elevated)] text-[var(--text-muted)]';
 }
 
-function renderReleaseBody(body: string): React.ReactNode {
+function renderReleaseBody(body: string, t: Translate): React.ReactNode {
   const lines = body
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -77,7 +79,7 @@ function renderReleaseBody(body: string): React.ReactNode {
   if (lines.length === 0) {
     return (
       <p className="text-[11px] text-[var(--text-muted)] italic">
-        No release notes provided for this version.
+        {t('No release notes provided for this version.')}
       </p>
     );
   }
@@ -128,6 +130,7 @@ function renderReleaseBody(body: string): React.ReactNode {
 }
 
 export const UpdateModal: React.FC = () => {
+  const { t, locale, feedback } = useI18n();
   const open = useUpdateStore((s) => s.modalOpen);
   const result = useUpdateStore((s) => s.result);
   const downloadStatus = useUpdateStore((s) => s.downloadStatus);
@@ -191,7 +194,7 @@ export const UpdateModal: React.FC = () => {
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Update Available"
+        aria-label={t('Update Available')}
         onClick={(e) => e.stopPropagation()}
         className="lighterm-pop-enter w-full max-w-[560px] rounded-xl border shadow-2xl overflow-hidden flex flex-col max-h-[84vh]"
         style={{
@@ -206,7 +209,7 @@ export const UpdateModal: React.FC = () => {
               <Download className="w-4 h-4" />
             </div>
             <h2 className="text-sm font-semibold text-[var(--text-primary)] truncate">
-              Update Available
+              {t('Update Available')}
             </h2>
             <span className="px-2 py-0.5 rounded-md text-[11px] font-mono shrink-0 border border-[var(--border-subtle)] bg-[var(--bg-app)] text-[var(--accent)]">
               v{result.currentVersion} &rarr; v{result.latestVersion}
@@ -217,7 +220,7 @@ export const UpdateModal: React.FC = () => {
             type="button"
             disabled={isRestarting}
             onClick={() => updateService.closeModal()}
-            aria-label="Close Update Dialog"
+            aria-label={t('Close Update Dialog')}
             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-40"
           >
             <X className="w-4 h-4" />
@@ -234,20 +237,21 @@ export const UpdateModal: React.FC = () => {
                   v{result.latestVersion}
                 </span>
                 <span className="px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-[var(--success)]/20 text-[var(--success)]">
-                  Latest
+                  {t('Latest')}
                 </span>
                 <span className="text-[11px] text-[var(--text-primary)]">
-                  {releaseCount} {releaseCount === 1 ? 'release' : 'releases'} since v
-                  {result.currentVersion}
+                  {t(releaseCount === 1 ? '{count} release since v{version}' : '{count} releases since v{version}', {
+                    count: releaseCount, version: result.currentVersion,
+                  })}
                 </span>
               </div>
               <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
-                {result.publishedAt ? `Released ${formatDate(result.publishedAt)}` : 'GitHub Release'}
+                {result.publishedAt ? t('Released {date}', { date: formatDate(locale, result.publishedAt) }) : t('GitHub Release')}
                 {result.asset
                   ? ` · ${result.asset.name}${
                       result.asset.size > 0 ? ` · ${formatBytes(result.asset.size)}` : ''
                     }${result.asset.sha256Url ? ' · SHA-256' : ''}`
-                  : ' · Download via GitHub Release'}
+                  : ' · ' + t('Download via GitHub Release')}
               </div>
             </div>
 
@@ -262,7 +266,7 @@ export const UpdateModal: React.FC = () => {
           </div>
 
           {/* Aggregated Multi-Version Timeline */}
-          <div className="relative pl-4 space-y-2.5" aria-label="Aggregated Release Notes">
+          <div className="relative pl-4 space-y-2.5" aria-label={t('Aggregated Release Notes')}>
             <div className="absolute left-[5px] top-2 bottom-2 w-px bg-[var(--border-subtle)]" />
 
             {result.releases.map((rel) => {
@@ -291,12 +295,12 @@ export const UpdateModal: React.FC = () => {
                         </span>
                         {rel.isLatest && (
                           <span className="px-1.5 py-0 rounded text-[10px] font-medium bg-[var(--accent)]/18 text-[var(--accent)]">
-                            Latest
+                            {t('Latest')}
                           </span>
                         )}
                         {rel.publishedAt && (
                           <span className="text-[11px] font-mono text-[var(--text-muted)]">
-                            {formatDate(rel.publishedAt)}
+                            {formatDate(locale, rel.publishedAt)}
                           </span>
                         )}
                       </div>
@@ -312,7 +316,7 @@ export const UpdateModal: React.FC = () => {
                         id={bodyId}
                         className="px-3 pb-2.5 pt-2 border-t border-[var(--border-subtle)]"
                       >
-                        {renderReleaseBody(rel.body)}
+                        {renderReleaseBody(rel.body, t)}
                       </div>
                     )}
                   </div>
@@ -322,7 +326,7 @@ export const UpdateModal: React.FC = () => {
 
             <div className="relative flex items-center gap-2 pt-0.5 text-[11px] text-[var(--text-muted)]">
               <span className="absolute -left-[15px] w-2.5 h-2.5 rounded-full border-2 bg-[var(--bg-surface)] border-[var(--text-muted)]" />
-              <span className="font-mono">Current installed version: v{result.currentVersion}</span>
+              <span className="font-mono">{t('Current installed version: v{version}', { version: result.currentVersion })}</span>
             </div>
           </div>
         </div>
@@ -341,7 +345,7 @@ export const UpdateModal: React.FC = () => {
                           : 'text-[var(--accent)]'
                       }
                     >
-                      1. Download
+                      {t('1. Download')}
                     </span>
                     <span className="text-[var(--text-muted)]">&rarr;</span>
                     <span
@@ -351,16 +355,16 @@ export const UpdateModal: React.FC = () => {
                           : 'text-[var(--text-muted)]'
                       }
                     >
-                      2. Verify SHA-256
+                      {t('2. Verify SHA-256')}
                     </span>
                     <span className="text-[var(--text-muted)]">&rarr;</span>
                     <span className="text-[var(--text-muted)]">
-                      {webMode ? '3. Apply & Restart' : '3. Install & Restart'}
+                      {webMode ? t('3. Apply & Restart') : t('3. Install & Restart')}
                     </span>
                   </div>
                   <span className="font-mono text-[var(--text-primary)]">
                     {downloadStatus === 'verifying'
-                      ? 'Verifying SHA-256 checksum...'
+                      ? t('Verifying SHA-256 checksum...')
                       : `${formatBytes(downloadedBytes)}${
                           totalBytes > 0 ? ` / ${formatBytes(totalBytes)}` : ''
                         } (${pct}%)${speedText}`}
@@ -383,15 +387,11 @@ export const UpdateModal: React.FC = () => {
                 <span>
                   {downloaded?.sha256Verified
                     ? webMode
-                      ? `SHA-256 checksum verified. Ready to apply ${downloaded.assetName} and restart server.`
-                      : `SHA-256 checksum verified. Ready to install v${downloaded.version} and restart Lighterm.`
+                      ? t('SHA-256 checksum verified. Ready to apply {file} and restart server.', { file: downloaded.assetName })
+                      : t('SHA-256 checksum verified. Ready to install v{version} and restart Lighterm.', { version: downloaded.version })
                     : webMode
-                      ? `Download complete. Ready to apply ${
-                          downloaded?.assetName ?? result.asset?.name ?? 'update'
-                        } and restart server.`
-                      : `Download complete. Ready to install v${
-                          downloaded?.version ?? result.latestVersion
-                        } and restart Lighterm.`}
+                      ? t('Download complete. Ready to apply {file} and restart server.', { file: downloaded?.assetName ?? result.asset?.name ?? 'update' })
+                      : t('Download complete. Ready to install v{version} and restart Lighterm.', { version: downloaded?.version ?? result.latestVersion })}
                 </span>
               </div>
             )}
@@ -405,8 +405,8 @@ export const UpdateModal: React.FC = () => {
                   <Loader2 className="w-4 h-4 animate-spin shrink-0" />
                   <span>
                     {webMode
-                      ? `Applying update and restarting server... Waiting for v${result.latestVersion} to come back online. This page will reload automatically.`
-                      : `Installing v${result.latestVersion} in the background and restarting Lighterm...`}
+                      ? t('Applying update and restarting server... Waiting for v{version} to come back online. This page will reload automatically.', { version: result.latestVersion })
+                      : t('Installing v{version} in the background and restarting Lighterm...', { version: result.latestVersion })}
                   </span>
                 </div>
                 {webMode && (
@@ -415,7 +415,7 @@ export const UpdateModal: React.FC = () => {
                     onClick={() => updateService.reloadBrowserPage()}
                     className="px-2 py-1 rounded border border-[var(--accent)]/40 bg-[var(--bg-surface)] text-[var(--text-primary)] text-[10px] font-medium shrink-0"
                   >
-                    Reload Now
+                    {t('Reload Now')}
                   </button>
                 )}
               </div>
@@ -428,7 +428,7 @@ export const UpdateModal: React.FC = () => {
               >
                 <div className="flex items-center gap-2 min-w-0">
                   <AlertCircle className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{downloadError ?? 'Update download failed.'}</span>
+                  <span className="truncate">{feedback(downloadError) || t('Update download failed.')}</span>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   {webMode && downloaded && (
@@ -437,7 +437,7 @@ export const UpdateModal: React.FC = () => {
                       onClick={() => updateService.reloadBrowserPage()}
                       className="px-2 py-1 rounded border border-[var(--danger)]/40 bg-[var(--bg-surface)] text-[var(--text-primary)] text-[10px] font-medium"
                     >
-                      Reload Page
+                      {t('Reload Page')}
                     </button>
                   )}
                   <button
@@ -445,7 +445,7 @@ export const UpdateModal: React.FC = () => {
                     onClick={() => void updateService.openReleasePage(result.releaseUrl)}
                     className="px-2 py-1 rounded border border-[var(--danger)]/40 bg-[var(--bg-surface)] text-[var(--text-primary)] text-[10px] font-medium flex items-center gap-1"
                   >
-                    <span>Open Release Page</span>
+                    <span>{t('Open Release Page')}</span>
                     <ExternalLink className="w-2.5 h-2.5" />
                   </button>
                 </div>
@@ -462,7 +462,7 @@ export const UpdateModal: React.FC = () => {
             onClick={() => void updateService.skipCurrentVersion()}
             className="h-8 px-2.5 rounded-md text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-40 transition-colors"
           >
-            Skip This Version
+            {t('Skip This Version')}
           </button>
 
           <div className="flex items-center gap-2">
@@ -479,8 +479,8 @@ export const UpdateModal: React.FC = () => {
               className="h-8 px-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent)] disabled:opacity-40 transition-colors"
             >
               {downloadStatus === 'downloading' || downloadStatus === 'verifying'
-                ? 'Cancel Download'
-                : 'Cancel'}
+                ? t('Cancel Download')
+                : t('Cancel')}
             </button>
 
             {downloadStatus === 'ready' ? (
@@ -489,7 +489,7 @@ export const UpdateModal: React.FC = () => {
                 onClick={() => void updateService.installDownloadedUpdate()}
                 className="h-8 px-3.5 rounded-md font-medium bg-[var(--success)] text-[#0f111a] hover:opacity-90 flex items-center gap-1.5"
               >
-                Install &amp; Restart
+                {t('Install & Restart')}
               </button>
             ) : isBusy ? (
               <button
@@ -501,11 +501,11 @@ export const UpdateModal: React.FC = () => {
                 <span>
                   {isRestarting
                     ? webMode
-                      ? 'Restarting...'
-                      : 'Installing...'
+                      ? t('Restarting...')
+                      : t('Installing...')
                     : downloadStatus === 'verifying'
-                      ? 'Verifying...'
-                      : 'Downloading...'}
+                      ? t('Verifying...')
+                      : t('Downloading...')}
                 </span>
               </button>
             ) : canDownloadInApp ? (
@@ -514,7 +514,7 @@ export const UpdateModal: React.FC = () => {
                 onClick={() => void updateService.startDownload()}
                 className="h-8 px-3.5 rounded-md font-medium bg-[var(--accent)] text-[#0f111a] hover:opacity-90 flex items-center gap-1.5"
               >
-                {downloadStatus === 'error' ? 'Retry Update' : 'Update Now'}
+                {downloadStatus === 'error' ? t('Retry Update') : t('Update Now')}
               </button>
             ) : (
               <button
@@ -522,7 +522,7 @@ export const UpdateModal: React.FC = () => {
                 onClick={() => void updateService.openReleasePage(result.releaseUrl)}
                 className="h-8 px-3.5 rounded-md font-medium bg-[var(--accent)] text-[#0f111a] hover:opacity-90 flex items-center gap-1.5"
               >
-                <span>Open Release Page</span>
+                <span>{t('Open Release Page')}</span>
                 <ExternalLink className="w-3.5 h-3.5" />
               </button>
             )}

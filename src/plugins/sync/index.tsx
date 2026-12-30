@@ -1,5 +1,6 @@
 import React from 'react';
 import { Cloud, CloudAlert, Loader2 } from 'lucide-react';
+import { useI18n } from '../../core/i18n';
 import type { ShellService } from '../../core/shellService';
 import { definePlugin } from '../../kernel';
 import { SYNC_PLUGIN_ID, syncClient, useSyncPluginStore } from './syncClient';
@@ -8,29 +9,30 @@ import { SyncSettingsPage } from './SyncSettingsPage';
 export { SYNC_PLUGIN_ID, syncClient, useSyncPluginStore };
 
 const SyncStatusBarButton: React.FC<{ onClick: () => void }> = ({ onClick }) => {
+  const { t, feedback } = useI18n();
   const syncing = useSyncPluginStore((s) => s.syncing);
   const view = useSyncPluginStore((s) => s.view);
   const status = view.status;
 
-  let label = 'Sync';
-  let title = 'GitHub Config Sync — Click to sign in with GitHub';
+  let label = t('Sync');
+  let title = t('GitHub Config Sync — Click to sign in with GitHub');
   let icon = <Cloud className="w-3 h-3" />;
 
   if (syncing) {
-    label = 'Syncing...';
-    title = 'GitHub Config Sync in progress';
+    label = t('Syncing...');
+    title = t('GitHub Config Sync in progress');
     icon = <Loader2 className="w-3 h-3 animate-spin text-[var(--accent)]" />;
   } else if (status.lastStatus === 'error') {
-    label = 'Sync Error';
-    title = status.lastError || 'GitHub Config Sync failed';
+    label = t('Sync Error');
+    title = feedback(status.lastError) || t('GitHub Config Sync failed');
     icon = <CloudAlert className="w-3 h-3 text-[var(--danger)]" />;
   } else if (view.isAuthenticated && status.lastSyncAt) {
-    label = 'Synced';
-    title = status.lastMessage || 'Synced with GitHub';
+    label = t('Synced');
+    title = feedback(status.lastMessage) || t('Synced with GitHub');
     icon = <Cloud className="w-3 h-3 text-[var(--success)]" />;
   } else if (view.isAuthenticated) {
-    label = 'Sync Ready';
-    title = `Signed in as @${view.account?.login ?? status.remoteAccount ?? 'GitHub'} — click to sync`;
+    label = t('Sync Ready');
+    title = t('Signed in as @{user} — click to sync', { user: view.account?.login ?? status.remoteAccount ?? 'GitHub' });
   }
 
   return (
@@ -38,7 +40,7 @@ const SyncStatusBarButton: React.FC<{ onClick: () => void }> = ({ onClick }) => 
       type="button"
       onClick={onClick}
       title={title}
-      aria-label="GitHub Sync Status"
+      aria-label={t('GitHub Sync Status')}
       className="flex items-center gap-1 hover:text-[var(--text-primary)]"
     >
       {icon}

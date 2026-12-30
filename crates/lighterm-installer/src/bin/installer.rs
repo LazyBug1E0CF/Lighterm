@@ -17,6 +17,7 @@ mod app {
     use lighterm_installer::config::{
         normalize_browse_folder, InstallOptions, APP_EXE_NAME, APP_VERSION,
     };
+    use lighterm_installer::i18n::{tr, ui_html};
     use lighterm_installer::win_ops::{
         append_silent_update_log, apply_install_integrations, get_free_disk_bytes,
         launch_installed_app, load_existing_install_options, resolve_uninstall_dir, run_uninstall,
@@ -29,8 +30,6 @@ mod app {
     use tao::platform::windows::WindowBuilderExtWindows;
     use tao::window::WindowBuilder;
     use wry::{WebContext, WebViewBuilder};
-
-    const UI_HTML: &str = include_str!("../ui.html");
 
     #[derive(Debug, Deserialize)]
     #[serde(tag = "cmd", rename_all = "snake_case")]
@@ -162,7 +161,7 @@ mod app {
         let install_dir = PathBuf::from(&options.install_dir);
         let target_exe = install_dir.join(APP_EXE_NAME);
 
-        emit_progress(0.02, "正在检查目标程序状态...");
+        emit_progress(0.02, tr("Checking for running instances…"));
         wait_for_target_release(&target_exe, wait_pid)?;
 
         extract_sfx_to_dir(exe_path, trailer, &install_dir, |p, msg| {
@@ -303,9 +302,9 @@ mod app {
         let event_loop = EventLoopBuilder::<AppEvent>::with_user_event().build();
         let window = WindowBuilder::new()
             .with_title(if is_uninstall_mode {
-                "Lighterm 卸载程序"
+                tr("Uninstall Lighterm")
             } else {
-                "Lighterm 安装程序"
+                tr("Lighterm Setup")
             })
             .with_inner_size(LogicalSize::new(668.0, 392.0))
             .with_resizable(false)
@@ -336,7 +335,7 @@ mod app {
         let proxy = event_loop.create_proxy();
         let webview = WebViewBuilder::new_with_web_context(&mut web_context)
             .with_transparent(true)
-            .with_html(UI_HTML)
+            .with_html(ui_html())
             .with_ipc_handler(move |req| {
                 if let Ok(cmd) = serde_json::from_str::<IpcCommand>(req.body()) {
                     let _ = proxy.send_event(AppEvent::Ipc(cmd));
@@ -509,7 +508,7 @@ mod app {
                         IpcCommand::StartInstall { options } => {
                             let Some(trailer) = trailer_opt else {
                                 let _ = loop_proxy.send_event(AppEvent::OperationError(
-                                    "安装包缺少内嵌负载".to_string(),
+                                    tr("The installer has no embedded payload.").to_string(),
                                 ));
                                 return;
                             };

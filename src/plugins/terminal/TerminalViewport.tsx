@@ -15,6 +15,7 @@ import {
   Trash2,
   Unplug,
 } from 'lucide-react';
+import { useI18n } from '../../core/i18n';
 import { getSshStatus, shellService, useShellStore } from '../../core/shellService';
 import { useKernel } from '../../kernel/KernelContext';
 import type { ViewportComponentProps } from '../../kernel/types';
@@ -30,6 +31,7 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
   isFloating,
 }) => {
   const kernel = useKernel();
+  const { locale, t, feedback } = useI18n();
   const sessionId = String(viewport.params?.sessionId ?? '');
   const settings = useShellStore((s) => s.settings);
   const sshStatus = useShellStore((s) => getSshStatus(s, sessionId));
@@ -282,6 +284,15 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
   }, [viewport.id]);
 
   useEffect(() => {
+    const promptLabel = t('Terminal input');
+    if (Terminal.strings) {
+      Terminal.strings.promptLabel = promptLabel;
+      Terminal.strings.tooMuchOutput = t('Too much output to announce, navigate to rows manually to read');
+    }
+    termRef.current?.textarea?.setAttribute('aria-label', promptLabel);
+  }, [t, viewport.id]);
+
+  useEffect(() => {
     const term = termRef.current;
     const previousId = sessionIdRef.current;
     sessionIdRef.current = sessionId;
@@ -380,7 +391,7 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
     positionNotice();
     const render = term.onRender(positionNotice);
     return () => render.dispose();
-  }, [viewport.id, disconnected]);
+  }, [viewport.id, disconnected, locale]);
 
   useEffect(() => {
     if (isActive && sessionId) {
@@ -444,7 +455,7 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
           className="px-2.5 py-1 flex items-center text-[11px] border-b shrink-0 select-none text-[var(--danger)] bg-[var(--danger)]/10"
           style={{ borderColor: 'var(--border-subtle)' }}
         >
-          <span className="truncate">{statusMsg}</span>
+          <span className="truncate">{feedback(statusMsg)}</span>
         </div>
       )}
 
@@ -474,11 +485,12 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
                 termRef.current?.focus();
               }
             }}
-            placeholder="Find in output..."
+            placeholder={t('Find in output...')}
             className="w-40 h-6 px-2 rounded bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
           />
           <button
             type="button"
+            aria-label={t('Previous match')}
             onClick={() => searchAddonRef.current?.findPrevious(searchQuery)}
             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           >
@@ -486,6 +498,7 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
           </button>
           <button
             type="button"
+            aria-label={t('Next match')}
             onClick={() => searchAddonRef.current?.findNext(searchQuery)}
             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           >
@@ -501,6 +514,7 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
         <div
           ref={disconnectRef}
           role="status"
+          lang={locale}
           onMouseDown={(event) => {
             event.preventDefault();
             termRef.current?.focus();
@@ -509,7 +523,7 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
           style={{ color: theme.isDark ? '#ff8999' : '#b91c1c' }}
         >
           <Unplug aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
-          <span className="text-balance">连接已断开，按 Enter 重新连接</span>
+          <span className="text-balance">{t('Disconnected. Press Enter to reconnect.')}</span>
         </div>
       )}
 
@@ -529,14 +543,14 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
             onClick={handleCopy}
             className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
           >
-            <Copy className="w-3.5 h-3.5" /> Copy
+            <Copy className="w-3.5 h-3.5" /> {t('Copy')}
           </button>
           <button
             type="button"
             onClick={() => void handlePaste()}
             className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
           >
-            <ClipboardPaste className="w-3.5 h-3.5" /> Paste
+            <ClipboardPaste className="w-3.5 h-3.5" /> {t('Paste')}
           </button>
           <div className="my-1 border-t border-[var(--border-subtle)]" />
           <button
@@ -544,14 +558,14 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
             onClick={() => void termService?.splitActive('horizontal')}
             className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
           >
-            <Columns2 className="w-3.5 h-3.5" /> Split Right
+            <Columns2 className="w-3.5 h-3.5" /> {t('Split Right')}
           </button>
           <button
             type="button"
             onClick={() => void termService?.splitActive('vertical')}
             className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
           >
-            <Rows2 className="w-3.5 h-3.5" /> Split Down
+            <Rows2 className="w-3.5 h-3.5" /> {t('Split Down')}
           </button>
           {!isFloating && (
             <button
@@ -559,7 +573,7 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
               onClick={() => layoutService.floatViewport(viewport.id)}
               className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
             >
-              <PictureInPicture2 className="w-3.5 h-3.5" /> Float Window
+              <PictureInPicture2 className="w-3.5 h-3.5" /> {t('Float Window')}
             </button>
           )}
           <button
@@ -567,7 +581,7 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
             onClick={() => termRef.current?.clear()}
             className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
           >
-            <Trash2 className="w-3.5 h-3.5" /> Clear Buffer
+            <Trash2 className="w-3.5 h-3.5" /> {t('Clear Buffer')}
           </button>
         </div>
       )}

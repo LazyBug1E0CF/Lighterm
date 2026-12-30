@@ -12,6 +12,7 @@ import {
   Settings,
   X,
 } from 'lucide-react';
+import { useDisplayNames, useI18n } from '../core/i18n';
 import { isWebRuntime } from '../core/ipc';
 import { shellService } from '../core/shellService';
 import { useWebAuthStore } from '../core/webTransport';
@@ -27,6 +28,8 @@ interface SideDrawerProps {
 }
 
 export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
+  const { t } = useI18n();
+  const { viewportTitle, viewportLabel } = useDisplayNames();
   const drawer = useLayoutStore((s) => (side === 'left' ? s.leftDrawer : s.rightDrawer));
   const viewports = useLayoutStore((s) => s.viewports);
   const globalActiveId = useLayoutStore((s) => s.activeViewportId);
@@ -129,7 +132,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
     dragState?.snapTarget?.kind === 'drawer' &&
     dragState.snapTarget.side === side;
 
-  const sideLabel = side === 'left' ? 'Left' : 'Right';
+  const sideLabel = side === 'left' ? t('Left') : t('Right');
   const drawerDockTarget = side === 'left' ? 'left-drawer' : 'right-drawer';
 
   const handleAddDescriptor = (desc: ViewportDescriptor) => {
@@ -244,11 +247,11 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
         <span className="flex items-center gap-2 min-w-0">
           <Icon className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
           <span className="truncate">
-            {desc.typeId === 'terminal.viewport' ? 'New Terminal' : desc.title}
+            {desc.typeId === 'terminal.viewport' ? t('New Terminal') : viewportLabel(desc)}
           </span>
         </span>
         {alreadyHere && (
-          <span className="text-[10px] text-[var(--text-muted)] shrink-0">Here</span>
+          <span className="text-[10px] text-[var(--text-muted)] shrink-0">{t('Here')}</span>
         )}
       </button>
     );
@@ -258,7 +261,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
     <div
       data-activity-rail={side}
       data-drop-drawer={side}
-      aria-label={`${sideLabel} Activity Rail`}
+      aria-label={t('{side} Activity Rail', { side: sideLabel })}
       className={`relative z-20 w-11 flex flex-col items-center py-2 gap-1.5 shrink-0 transition-colors ${
         side === 'left' ? 'border-r' : 'border-l'
       } ${isDropTarget ? 'ring-2 ring-inset ring-[var(--accent)] bg-[var(--accent)]/15' : ''}`}
@@ -293,8 +296,8 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
                 );
               }
             }}
-            title={`${vp.title} (Click to toggle / Drag to move)`}
-            aria-label={`Switch to ${vp.title}`}
+            title={t('{name} (Click to toggle / Drag to move)', { name: viewportTitle(vp) })}
+            aria-label={t('Switch to {name}', { name: viewportTitle(vp) })}
             className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors ${
               active
                 ? 'bg-[var(--accent)]/20 text-[var(--accent)] border border-[var(--accent)]/40'
@@ -311,8 +314,8 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
         <button
           type="button"
           onClick={() => setAddMenuOpen((v) => !v)}
-          title={`Add Plugin Viewport to ${sideLabel} Drawer`}
-          aria-label={`Add Viewport to ${sideLabel} Drawer`}
+          title={t('Add Plugin Viewport to {side} Drawer', { side: sideLabel })}
+          aria-label={t('Add Viewport to {side} Drawer', { side: sideLabel })}
           className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)] border border-dashed border-[var(--border-subtle)] transition-colors"
         >
           <Plus className="w-4 h-4" />
@@ -321,7 +324,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
         {addMenuOpen && (
           <div
             role="menu"
-            aria-label={`Add Viewport Menu ${side}`}
+            aria-label={t('Add Viewport Menu {side}', { side: t(side) })}
             className={`absolute top-0 ${
               side === 'left' ? 'left-full ml-1.5' : 'right-full mr-1.5'
             } z-50 w-60 max-h-[70vh] overflow-y-auto lighterm-scroll py-1.5 rounded-lg border shadow-2xl text-xs`}
@@ -331,7 +334,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
             }}
           >
             <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Add to {sideLabel} Drawer
+              {t('Add to {side} Drawer', { side: sideLabel })}
             </div>
             {descriptorGroups.map((group) => {
               if (group.items.length === 1) {
@@ -365,7 +368,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
                       <span className="truncate font-medium">{group.title}</span>
                     </span>
                     <span className="flex items-center gap-1 shrink-0 text-[10px] text-[var(--text-muted)]">
-                      {hereCount > 0 && <span>Here</span>}
+                      {hereCount > 0 && <span>{t('Here')}</span>}
                       <span className="px-1 py-0 rounded bg-[var(--bg-surface)] text-[var(--text-muted)]">
                         {group.items.length}
                       </span>
@@ -379,7 +382,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
                   {isExpanded && (
                     <div
                       role="group"
-                      aria-label={`${group.title} Viewports`}
+                      aria-label={t('{name} Viewports', { name: group.title })}
                       data-add-viewport-group-items={group.pluginId}
                       className="ml-4 mr-1.5 my-0.5 pl-1.5 border-l border-[var(--border-subtle)] space-y-0.5"
                     >
@@ -394,7 +397,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
               <>
                 <div className="my-1 border-t border-[var(--border-subtle)]" />
                 <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Move Existing Here
+                  {t('Move Existing Here')}
                 </div>
                 {movableMultiViewports.map((vp) => {
                   const Icon = descriptors[vp.typeId]?.icon;
@@ -410,7 +413,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
                       className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
                     >
                       {Icon && <Icon className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />}
-                      <span className="truncate">{vp.title}</span>
+                      <span className="truncate">{viewportTitle(vp)}</span>
                     </button>
                   );
                 })}
@@ -427,10 +430,10 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
         onClick={() => layoutService.toggleDrawerAutoCollapse(side)}
         title={
           drawer.autoCollapse
-            ? `Auto-Collapse ${sideLabel} Drawer: On (Click to Pin Open)`
-            : `Auto-Collapse ${sideLabel} Drawer: Off (Click to Auto-Hide on Blur)`
+            ? t('Auto-Collapse {side} Drawer: On (Click to Pin Open)', { side: sideLabel })
+            : t('Auto-Collapse {side} Drawer: Off (Click to Auto-Hide on Blur)', { side: sideLabel })
         }
-        aria-label={`Rail Auto-Collapse ${sideLabel} Drawer`}
+        aria-label={t('Rail Auto-Collapse {side} Drawer', { side: sideLabel })}
         aria-pressed={drawer.autoCollapse}
         className={`w-8 h-8 rounded-md flex items-center justify-center transition-colors ${
           drawer.autoCollapse
@@ -446,8 +449,8 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
           <button
             type="button"
             onClick={() => shellService.setPluginManagerOpen(true)}
-            title="Plugin Manager (Ctrl+Shift+X)"
-            aria-label="Rail Manage Plugins"
+            title={t('Plugin Manager (Ctrl+Shift+X)')}
+            aria-label={t('Rail Manage Plugins')}
             className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors"
           >
             <Puzzle className="w-4 h-4" />
@@ -455,8 +458,8 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
           <button
             type="button"
             onClick={() => shellService.setSettingsModalOpen(true)}
-            title="Settings"
-            aria-label="Open Settings"
+            title={t('Settings')}
+            aria-label={t('Open Settings')}
             className="w-8 h-8 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors"
           >
             <Settings className="w-4 h-4" />
@@ -499,7 +502,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
             <GripVertical className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
             <activeDesc.icon className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
             <span className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] truncate">
-              {activeVp.title}
+              {viewportTitle(activeVp)}
             </span>
           </div>
 
@@ -508,8 +511,8 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
               type="button"
               data-no-drag="true"
               onClick={() => layoutService.floatViewport(activeVp.id)}
-              title="Float Viewport Window"
-              aria-label={`Float ${activeVp.title}`}
+              title={t('Float Viewport Window')}
+              aria-label={t('Float {name}', { name: viewportTitle(activeVp) })}
               className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
             >
               <PictureInPicture2 className="w-3 h-3" />
@@ -519,8 +522,8 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
               type="button"
               data-no-drag="true"
               onClick={() => layoutService.closeViewport(activeVp.id)}
-              title={`Close ${activeVp.title}`}
-              aria-label={`Close ${activeVp.title}`}
+              title={t('Close {name}', { name: viewportTitle(activeVp) })}
+              aria-label={t('Close {name}', { name: viewportTitle(activeVp) })}
               className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--bg-elevated)]"
             >
               <X className="w-3.5 h-3.5" />
@@ -531,10 +534,10 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
               onClick={() => layoutService.toggleDrawerAutoCollapse(side)}
               title={
                 drawer.autoCollapse
-                  ? `Auto-Collapse on Blur: On (Click to Pin Open)`
-                  : `Auto-Collapse on Blur: Off (Click to Auto-Hide on Blur)`
+                  ? t('Auto-Collapse on Blur: On (Click to Pin Open)')
+                  : t('Auto-Collapse on Blur: Off (Click to Auto-Hide on Blur)')
               }
-              aria-label={`Auto-Collapse ${sideLabel} Drawer`}
+              aria-label={t('Auto-Collapse {side} Drawer', { side: sideLabel })}
               aria-pressed={drawer.autoCollapse}
               className={`p-1 rounded transition-colors ${
                 drawer.autoCollapse
@@ -552,8 +555,8 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
               type="button"
               data-no-drag="true"
               onClick={() => layoutService.setDrawerOpen(side, false)}
-              title={`Collapse ${sideLabel} Drawer`}
-              aria-label={`Collapse ${sideLabel} Drawer`}
+              title={t('Collapse {side} Drawer', { side: sideLabel })}
+              aria-label={t('Collapse {side} Drawer', { side: sideLabel })}
               className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
             >
               {side === 'left' ? (
@@ -604,7 +607,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
       <div
         role="separator"
         aria-orientation="vertical"
-        aria-label={`Resize ${sideLabel} Drawer`}
+        aria-label={t('Resize {side} Drawer', { side: sideLabel })}
         onPointerDown={startResize}
         className={`absolute top-0 bottom-0 z-20 w-1.5 cursor-col-resize bg-transparent ${
           side === 'left' ? 'right-0 translate-x-1/2' : 'left-0 -translate-x-1/2'
@@ -617,7 +620,7 @@ export const SideDrawer: React.FC<SideDrawerProps> = ({ side }) => {
   return (
     <aside
       ref={asideRef}
-      aria-label={`${sideLabel} Side Drawer`}
+      aria-label={t('{side} Side Drawer', { side: sideLabel })}
       className="relative flex shrink-0 h-full select-none"
     >
       {side === 'left' ? (

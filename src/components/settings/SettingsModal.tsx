@@ -26,6 +26,8 @@ import { THEME_PRESETS } from '../../themes/presets';
 import packageJson from '../../../package.json';
 import type { ShortcutMap } from '../../types';
 import { DEFAULT_SHORTCUTS, formatKeyboardEvent } from '../../utils/shortcuts';
+import { CustomSelect } from '../common/CustomSelect';
+import { useI18n } from '../../core/i18n';
 
 const SHORTCUT_LABELS: { key: keyof ShortcutMap; label: string }[] = [
   { key: 'newLocalTab', label: 'New Local Terminal Session' },
@@ -45,6 +47,7 @@ const SHORTCUT_LABELS: { key: keyof ShortcutMap; label: string }[] = [
 ];
 
 export const SettingsModal: React.FC = () => {
+  const { t, label, locale, preference, packs, setLanguage, feedback } = useI18n();
   const open = useShellStore((s) => s.settingsModalOpen);
   const settings = useShellStore((s) => s.settings);
   const settingsActiveTab = useShellStore((s) => s.settingsActiveTab);
@@ -262,7 +265,7 @@ export const SettingsModal: React.FC = () => {
     >
       <div
         role="dialog"
-        aria-label="Settings"
+        aria-label={t('Settings')}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-3xl rounded-xl border shadow-2xl overflow-hidden flex flex-col max-h-[82vh]"
         style={{
@@ -271,11 +274,11 @@ export const SettingsModal: React.FC = () => {
         }}
       >
         <div className="px-4 py-3 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
-          <h2 className="text-sm font-semibold text-[var(--text-primary)]">Lighterm Settings</h2>
+          <h2 className="text-sm font-semibold text-[var(--text-primary)]">{t('Lighterm Settings')}</h2>
           <button
             type="button"
             onClick={() => shellService.setSettingsModalOpen(false)}
-            aria-label="Close Settings"
+            aria-label={t('Close Settings')}
             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
           >
             <X className="w-4 h-4" />
@@ -285,21 +288,21 @@ export const SettingsModal: React.FC = () => {
         <div className="flex flex-1 min-h-0">
           {/* Left Navigation: General (core + alwaysOn) & Plugins (optional) */}
           <nav
-            aria-label="Settings Navigation"
+            aria-label={t('Settings Navigation')}
             className="w-48 p-2 border-r border-[var(--border-subtle)] flex flex-col gap-3 overflow-y-auto lighterm-scroll text-xs shrink-0"
           >
             <div
               data-settings-section="general"
               role="group"
-              aria-label="General Settings"
+              aria-label={t('General Settings')}
               className="space-y-1"
             >
               <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                General
+                {t('General')}
               </div>
               {renderNavButton(
                 'appearance',
-                'Appearance',
+                t('Appearance'),
                 Palette,
                 () => shellService.setSettingsActiveTab('appearance'),
                 effectiveTab === 'appearance',
@@ -326,14 +329,14 @@ export const SettingsModal: React.FC = () => {
               })}
               {renderNavButton(
                 'shortcuts',
-                'Shortcuts',
+                t('Shortcuts'),
                 Keyboard,
                 () => shellService.setSettingsActiveTab('shortcuts'),
                 effectiveTab === 'shortcuts',
               )}
               {renderNavButton(
                 'updates',
-                'Updates',
+                t('Updates'),
                 ArrowUpCircle,
                 () => shellService.setSettingsActiveTab('updates'),
                 effectiveTab === 'updates',
@@ -342,7 +345,7 @@ export const SettingsModal: React.FC = () => {
               {webMode &&
                 renderNavButton(
                   'web',
-                  'Web App',
+                  t('Web App'),
                   Globe,
                   () => shellService.setSettingsActiveTab('web'),
                   effectiveTab === 'web',
@@ -352,13 +355,13 @@ export const SettingsModal: React.FC = () => {
             <div
               data-settings-section="plugins"
               role="group"
-              aria-label="Plugin Settings"
+              aria-label={t('Plugin Settings')}
               className="border-t border-[var(--border-subtle)] pt-2.5 space-y-1"
             >
               <div className="px-2.5 py-1 flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 <span className="flex items-center gap-1.5">
                   <Puzzle className="w-3 h-3 text-[var(--accent)]" />
-                  <span>Plugins</span>
+                  <span>{t('Plugins')}</span>
                 </span>
                 <span className="px-1.5 py-0 rounded bg-[var(--bg-elevated)] font-mono text-[9px]">
                   {totalOptionalPluginPages}
@@ -367,7 +370,7 @@ export const SettingsModal: React.FC = () => {
 
               {totalOptionalPluginPages === 0 ? (
                 <div className="px-2.5 py-1.5 text-[11px] text-[var(--text-muted)]">
-                  No plugin settings available
+                  {t('No plugin settings available')}
                 </div>
               ) : (
                 <>
@@ -400,8 +403,24 @@ export const SettingsModal: React.FC = () => {
           <div className="flex-1 p-4 overflow-y-auto lighterm-scroll text-xs space-y-5">
             {effectiveTab === 'appearance' && (
               <>
+                <section className="space-y-2">
+                  <h3 className="font-semibold text-[var(--text-primary)]">{t('Language')}</h3>
+                  <CustomSelect
+                    ariaLabel={t('Language')}
+                    value={preference}
+                    onChange={setLanguage}
+                    placeholder={t('The selected language pack is disabled. Using English.')}
+                    options={[
+                      { value: 'auto', label: t('Automatic (system language)') },
+                      ...packs.map((pack) => ({ value: pack.locale, label: pack.name })),
+                    ]}
+                  />
+                  <p className="text-[11px] text-[var(--text-muted)]">
+                    {t('Use this language on this device.')} {t('Enable more languages in Plugin Manager.')}
+                  </p>
+                </section>
                 <div>
-                  <h3 className="font-semibold text-[var(--text-primary)] mb-2">Color Theme</h3>
+                  <h3 className="font-semibold text-[var(--text-primary)] mb-2">{t('Color Theme')}</h3>
                   <div className="grid grid-cols-2 gap-2.5">
                     {THEME_PRESETS.map((preset) => {
                       const active = settings.themeId === preset.id;
@@ -443,7 +462,7 @@ export const SettingsModal: React.FC = () => {
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="font-semibold text-[var(--text-primary)]">
-                      Window &amp; Terminal Opacity
+                      {t('Window & Terminal Opacity')}
                     </span>
                     <span className="font-mono text-[var(--accent)]">
                       {Math.round(settings.backgroundOpacity * 100)}%
@@ -500,7 +519,7 @@ export const SettingsModal: React.FC = () => {
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-[var(--text-muted)]">
-                    Click any shortcut button and press your new key combination.
+                    {t('Click any shortcut button and press your new key combination.')}
                   </span>
                   <button
                     type="button"
@@ -509,21 +528,21 @@ export const SettingsModal: React.FC = () => {
                     }
                     className="h-7 px-2.5 rounded-md border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)] flex items-center gap-1"
                   >
-                    <RotateCcw className="w-3 h-3" /> Reset Defaults
+                    <RotateCcw className="w-3 h-3" /> {t('Reset Defaults')}
                   </button>
                 </div>
 
                 <div className="divide-y divide-[var(--border-subtle)]/60 border border-[var(--border-subtle)] rounded-lg overflow-hidden">
                   {SHORTCUT_LABELS.filter(
                     ({ key }) => !(webMode && !localShellEnabled && key === 'newLocalTab'),
-                  ).map(({ key, label }) => {
+                  ).map(({ key, label: shortcut }) => {
                     const isRecording = recordingKey === key;
                     return (
                       <div
                         key={key}
                         className="px-3 py-2 flex items-center justify-between bg-[var(--bg-app)]/40"
                       >
-                        <span className="text-[var(--text-primary)]">{label}</span>
+                        <span className="text-[var(--text-primary)]">{label(shortcut)}</span>
                         <button
                           type="button"
                           onClick={() => setRecordingKey(isRecording ? null : key)}
@@ -549,7 +568,7 @@ export const SettingsModal: React.FC = () => {
                               : 'border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)]'
                           }`}
                         >
-                          {isRecording ? 'Press keys...' : settings.shortcuts[key]}
+                          {isRecording ? t('Press keys...') : settings.shortcuts[key]}
                         </button>
                       </div>
                     );
@@ -565,14 +584,13 @@ export const SettingsModal: React.FC = () => {
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <ArrowUpCircle className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                      <h3 className="text-sm font-semibold text-[var(--text-primary)]">Updates</h3>
+                      <h3 className="text-sm font-semibold text-[var(--text-primary)]">{t('Updates')}</h3>
                       <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--bg-elevated)] text-[var(--text-muted)]">
                         v{updateResult?.currentVersion ?? packageJson.version}
                       </span>
                     </div>
                     <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                      Check GitHub Releases for new Lighterm versions and review aggregated release
-                      notes.
+                      {t('Check GitHub Releases for new Lighterm versions and review aggregated release notes.')}
                     </p>
                   </div>
 
@@ -583,7 +601,7 @@ export const SettingsModal: React.FC = () => {
                     className="h-8 px-3 rounded-md font-medium bg-[var(--accent)] text-[#0f111a] hover:opacity-90 disabled:opacity-50 flex items-center gap-1.5 shrink-0"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${updateChecking ? 'animate-spin' : ''}`} />
-                    <span>{updateChecking ? 'Checking...' : 'Check for Updates'}</span>
+                    <span>{updateChecking ? t('Checking...') : t('Check for Updates')}</span>
                   </button>
                 </div>
 
@@ -593,38 +611,38 @@ export const SettingsModal: React.FC = () => {
                       <div className="min-w-0 space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-semibold text-[var(--text-primary)]">
-                            Version v{updateResult.latestVersion} is available
+                            {t('Version v{version} is available', { version: updateResult.latestVersion })}
                           </span>
                           {updateDownloadStatus === 'ready' && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--success)]/20 text-[var(--success)]">
-                              Ready to install
+                              {t('Ready to install')}
                             </span>
                           )}
                           {updateDownloadStatus === 'downloading' && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--accent)]/20 text-[var(--accent)]">
-                              Downloading {Math.max(0, Math.min(100, updateProgress?.progressPercent ?? 0))}%
+                              {t('Downloading {percent}%', { percent: Math.max(0, Math.min(100, updateProgress?.progressPercent ?? 0)) })}
                             </span>
                           )}
                           {updateDownloadStatus === 'verifying' && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--accent)]/20 text-[var(--accent)]">
-                              Verifying...
+                              {t('Verifying...')}
                             </span>
                           )}
                           {updateDownloadStatus === 'restarting' && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--accent)]/20 text-[var(--accent)]">
-                              Installing...
+                              {t('Installing...')}
                             </span>
                           )}
                           {updateResult.isSkipped && (
                             <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-[var(--bg-elevated)] text-[var(--text-muted)]">
-                              Skipped
+                              {t('Skipped')}
                             </span>
                           )}
                         </div>
                         <p className="text-[11px] text-[var(--text-muted)]">
-                          {updateResult.releases.length}{' '}
-                          {updateResult.releases.length === 1 ? 'release' : 'releases'} since v
-                          {updateResult.currentVersion}.
+                          {t(updateResult.releases.length === 1 ? '{count} release since v{version}' : '{count} releases since v{version}', {
+                            count: updateResult.releases.length, version: updateResult.currentVersion,
+                          })}
                         </p>
                       </div>
 
@@ -635,7 +653,7 @@ export const SettingsModal: React.FC = () => {
                             onClick={() => void updateService.clearSkippedVersion()}
                             className="h-7 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent)] text-[11px]"
                           >
-                            Reset Skipped Version
+                            {t('Reset Skipped Version')}
                           </button>
                         )}
                         <button
@@ -646,7 +664,7 @@ export const SettingsModal: React.FC = () => {
                           }}
                           className="h-7 px-2.5 rounded-md bg-[var(--bg-elevated)] border border-[var(--border-subtle)] text-[var(--text-primary)] hover:border-[var(--accent)] text-[11px] font-medium"
                         >
-                          View Update Details
+                          {t('View Update Details')}
                         </button>
                       </div>
                     </div>
@@ -654,9 +672,9 @@ export const SettingsModal: React.FC = () => {
                     <div className="p-3 rounded-lg border border-[var(--success)]/35 bg-[var(--success)]/10 flex items-center gap-2 text-[var(--success)]">
                       <CheckCircle2 className="w-4 h-4 shrink-0" />
                       <span>
-                        You&apos;re up to date (v{updateResult.currentVersion}).
+                        {t("You're up to date (v{version}).", { version: updateResult.currentVersion })}
                         {updatePrefs.lastCheckedAt
-                          ? ` Last checked ${new Date(updatePrefs.lastCheckedAt).toLocaleString()}.`
+                          ? ' ' + t('Last checked {date}.', { date: new Date(updatePrefs.lastCheckedAt).toLocaleString(locale) })
                           : ''}
                       </span>
                     </div>
@@ -664,8 +682,8 @@ export const SettingsModal: React.FC = () => {
                 ) : (
                   <div className="p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]/40 text-[var(--text-muted)]">
                     {updatePrefs.lastCheckedAt
-                      ? `Last checked ${new Date(updatePrefs.lastCheckedAt).toLocaleString()}. Click "Check for Updates" to query GitHub Releases now.`
-                      : 'Click "Check for Updates" to check GitHub Releases for newer versions.'}
+                      ? t('Last checked {date}. Click "Check for Updates" to query GitHub Releases now.', { date: new Date(updatePrefs.lastCheckedAt).toLocaleString(locale) })
+                      : t('Click "Check for Updates" to check GitHub Releases for newer versions.')}
                   </div>
                 )}
 
@@ -674,7 +692,7 @@ export const SettingsModal: React.FC = () => {
                     role="alert"
                     className="px-3 py-2 rounded-md border border-[var(--danger)]/40 bg-[var(--danger)]/10 text-[var(--danger)] text-[11px]"
                   >
-                    {updateCheckError}
+                    {feedback(updateCheckError)}
                   </div>
                 )}
 
@@ -682,17 +700,15 @@ export const SettingsModal: React.FC = () => {
                   <label className="flex items-start gap-2.5 p-3 text-[var(--text-primary)] cursor-pointer">
                     <input
                       type="checkbox"
-                      aria-label="Check for updates automatically"
+                      aria-label={t('Check for updates automatically')}
                       checked={updatePrefs.autoCheck}
                       onChange={(e) => void updateService.setAutoCheck(e.target.checked)}
                       className="mt-0.5 accent-[var(--accent)]"
                     />
                     <span className="space-y-1">
-                      <span className="font-semibold block">Check for updates automatically</span>
+                      <span className="font-semibold block">{t('Check for updates automatically')}</span>
                       <span className="text-[11px] text-[var(--text-muted)] block leading-relaxed">
-                        Silently checks GitHub Releases on startup and periodically while running,
-                        displaying an update icon next to the Lighterm title when a new release is
-                        available.
+                        {t('Silently checks GitHub Releases on startup and periodically while running, displaying an update icon next to the Lighterm title when a new release is available.')}
                       </span>
                     </span>
                   </label>
@@ -706,18 +722,16 @@ export const SettingsModal: React.FC = () => {
                   >
                     <input
                       type="checkbox"
-                      aria-label="Download updates automatically"
+                      aria-label={t('Download updates automatically')}
                       checked={updatePrefs.autoDownload}
                       disabled={!updatePrefs.autoCheck}
                       onChange={(e) => void updateService.setAutoDownload(e.target.checked)}
                       className="mt-0.5 accent-[var(--accent)] disabled:cursor-not-allowed"
                     />
                     <span className="space-y-1">
-                      <span className="font-semibold block">Download updates automatically</span>
+                      <span className="font-semibold block">{t('Download updates automatically')}</span>
                       <span className="text-[11px] text-[var(--text-muted)] block leading-relaxed">
-                        Automatically downloads verified update packages in the background when a new
-                        version is found, so they are ready for Install &amp; Restart. Requires
-                        automatic update checks to be enabled.
+                        {t('Automatically downloads verified update packages in the background when a new version is found, so they are ready for Install & Restart. Requires automatic update checks to be enabled.')}
                       </span>
                     </span>
                   </label>
@@ -727,11 +741,10 @@ export const SettingsModal: React.FC = () => {
                   <div className="p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]/40 flex items-center justify-between gap-3">
                     <div>
                       <div className="font-semibold text-[var(--text-primary)]">
-                        Skipped Version: <code className="font-mono">v{updatePrefs.skippedVersion}</code>
+                        {t('Skipped Version:')} <code className="font-mono">v{updatePrefs.skippedVersion}</code>
                       </div>
                       <div className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                        Update notifications for this version are hidden until a newer version is
-                        published.
+                        {t('Update notifications for this version are hidden until a newer version is published.')}
                       </div>
                     </div>
                     <button
@@ -739,7 +752,7 @@ export const SettingsModal: React.FC = () => {
                       onClick={() => void updateService.clearSkippedVersion()}
                       className="h-7 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent)] text-[11px] shrink-0"
                     >
-                      Reset Skipped Version
+                      {t('Reset Skipped Version')}
                     </button>
                   </div>
                 )}
@@ -753,20 +766,20 @@ export const SettingsModal: React.FC = () => {
                 <div className="pb-3 border-b border-[var(--border-subtle)]">
                   <div className="flex items-center gap-2 flex-wrap">
                     <Globe className="w-4 h-4 text-[var(--accent)] shrink-0" />
-                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">Web App</h3>
+                    <h3 className="text-sm font-semibold text-[var(--text-primary)]">{t('Web App')}</h3>
                     <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--bg-elevated)] text-[var(--text-muted)]">
-                      Web Only
+                      {t('Web Only')}
                     </span>
                   </div>
                   <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                    Settings exclusive to the self-hosted Lighterm Web App.
+                    {t('Settings exclusive to the self-hosted Lighterm Web App.')}
                   </p>
                 </div>
 
                 <label className="flex items-start gap-2.5 p-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-app)]/40 text-[var(--text-primary)] cursor-pointer">
                   <input
                     type="checkbox"
-                    aria-label="Allow Local Shell"
+                    aria-label={t('Allow Local Shell')}
                     checked={localShellEnabled}
                     disabled={webSaving}
                     onChange={(e) => {
@@ -788,12 +801,9 @@ export const SettingsModal: React.FC = () => {
                     className="mt-0.5"
                   />
                   <span className="space-y-1">
-                    <span className="font-semibold block">Allow Local Shell</span>
+                    <span className="font-semibold block">{t('Allow Local Shell')}</span>
                     <span className="text-[11px] text-[var(--text-muted)] block leading-relaxed">
-                      Disabled by default so the Web App operates as an SSH/SFTP gateway without
-                      exposing the server or container shell. Enabling permits spawning local PTY
-                      terminals; disabling blocks new local terminals and closes active local shell
-                      sessions.
+                      {t('Disabled by default so the Web App operates as an SSH/SFTP gateway without exposing the server or container shell. Enabling permits spawning local PTY terminals; disabling blocks new local terminals and closes active local shell sessions.')}
                     </span>
                   </span>
                 </label>
@@ -803,7 +813,7 @@ export const SettingsModal: React.FC = () => {
                     role="alert"
                     className="px-3 py-2 rounded-md border border-[var(--danger)]/40 bg-[var(--danger)]/10 text-[var(--danger)] text-[11px]"
                   >
-                    {webError}
+                    {feedback(webError)}
                   </div>
                 )}
 

@@ -62,7 +62,7 @@ crates/plugins/<plugin-name>/
 
 ### 3.1 使用 `definePlugin` 定义插件
 
-所有前端插件须通过 `definePlugin`（导出自 `src/kernel`）定义，内核会在定义及注册阶段立即校验 `id`、`name`、`version` 与 `activate`。
+普通前端插件通过 `definePlugin`（导出自 `src/kernel`）定义，语言包使用封装了同一生命周期的 `defineLanguagePack`。内核会在定义及注册阶段校验 `id`、`name`、`version` 与 `activate`。
 
 ```ts
 import { definePlugin } from '../../kernel';
@@ -101,6 +101,34 @@ export const myPlugin = definePlugin({
 - **核心服务自动类型推导**：`LightermServiceMap` 已映射 `'core:shell'` (`ShellService`) 与 `'core:layout'` (`LayoutService`)，调用 `ctx.inject('core:shell')` 或 `ctx.inject('core:layout')` 可自动获得完整类型推导；消费插件自定义服务可使用 `ctx.inject<MyApi>('acme:api')` 或非阻塞的 `ctx.tryInject(...)`。
 - **禁止覆盖内核服务**：调用 `ctx.provide('core:*', ...)` 会直接抛出异常。
 - **首帧同步原则**：所有 `ctx.registerViewport`、`ctx.registerSettingsPage`、`ctx.registerSlot`、`ctx.registerCommand` 应在 `activate(ctx)` 同步阶段完成；异步初始化任务（如事件订阅、初始数据拉取）可在同步注册之后启动，并使用 `disposed` 标记配合 `ctx.onCleanup` 防止竞态泄漏。
+
+### 3.3 语言包插件
+
+语言包使用 `kind: 'language-pack'`，随前端分发，通过现有插件入口注册。在「插件管理器 → 语言包」启用后，可以在「设置 → 外观 → 界面语言」中选择。下面的示例仅翻译两条文案，未翻译的内容自动显示英文。
+
+```ts
+import { defineLanguagePack, pluginKernel } from '../../kernel';
+
+const french = defineLanguagePack({
+  id: 'example.lang.fr',
+  name: 'Français',
+  version: '1.0.0',
+  description: 'Interface en français',
+  locale: 'fr',
+  messages: {
+    Settings: 'Paramètres',
+    'Close {name}': 'Fermer {name}',
+  },
+});
+
+pluginKernel.register(french);
+```
+
+- 每个语言包使用唯一的 BCP 47 语言标签。激活时通过 `ctx.registerLanguagePack` 注册词表，停用时由内核清理。内置语言包位于 `src/plugins/languages/`，英文包常驻。Web 登录页在其他插件启动前就能使用已启用的语言包。
+- 默认跟随系统或浏览器。中文按文字系统和地区匹配 `zh-Hans` 或 `zh-Hant`。手动选择保存在本机的 `lighterm:language` 中。停用所选语言包时回退英文，重新启用时恢复选择。
+- 新增应用文案时，在 `en.ts` 添加英文原文，在 `zh-Hans.ts` 和 `zh-Hant.ts` 补齐译文。保留 `{name}` 等具名参数及命令中的 `{{variable}}`。安装器在应用内核启动前独立运行，编译时嵌入 `installer/` 下的精简词表。
+- React 组件通过 `const { locale, t } = useI18n()` 订阅语言变化。内置插件的插槽渲染函数可调用 `ctx.t('Close {name}', { name })`。在渲染时翻译，持久化时保留插件 ID、用户命名、主机信息、路径和命令原文。
+- 第三方插件自行管理翻译。可从 `useI18n().locale` 读取当前语言，按需选择自己的词表。内核保留第三方插件提供的名称、命令、视口标题和设置页文案。
 
 ---
 

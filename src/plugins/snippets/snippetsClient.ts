@@ -1,3 +1,4 @@
+import type { Translate } from '../../core/language';
 import { create } from 'zustand';
 import { hasBackendRuntime, invokeBackend, makeUuid, readLs, writeLs } from '../../core/ipc';
 import type { Snippet } from '../../types';
@@ -14,7 +15,7 @@ export const DEFAULT_SNIPPETS_CONFIG: SnippetsPluginConfig = {
   defaultAutoExecute: true,
 };
 
-function createStarterSnippets(): Snippet[] {
+function createStarterSnippets() {
   const now = Date.now();
   return [
     {
@@ -53,7 +54,28 @@ function createStarterSnippets(): Snippet[] {
       autoExecute: false,
       updatedAt: now,
     },
-  ];
+  ] as const satisfies Snippet[];
+}
+
+// Desktop and web seed the same examples with different IDs. Never translate a user's command.
+const starters = createStarterSnippets();
+
+function getStarterSnippet(s: Snippet) {
+  return starters.find((item) => item.command === s.command && item.title === s.title);
+}
+
+export function snippetTitle(snippet: Snippet, t: Translate): string {
+  const starter = getStarterSnippet(snippet);
+  return starter ? t(starter.title) : snippet.title;
+}
+
+export function snippetCategory(snippet: Snippet, t: Translate): string {
+  if (snippet.category === 'General') return t('General');
+  const starter = getStarterSnippet(snippet);
+  if (starter?.category === snippet.category && starter.category !== 'Docker') {
+    return t(starter.category);
+  }
+  return snippet.category;
 }
 
 export const useSnippetsPluginStore = create<{ snippets: Snippet[] }>(() => ({

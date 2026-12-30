@@ -12,6 +12,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
+import { useI18n } from '../core/i18n';
 import {
   formatRelativeTime,
   getEffectiveLocalShells,
@@ -29,6 +30,7 @@ interface WorkspaceEmptyViewProps {
 }
 
 export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShellAllowed }) => {
+  const { t, label, locale } = useI18n();
   const hosts = useShellStore((s) => s.hosts);
   const savedWorkspaces = useShellStore((s) => s.savedWorkspaces);
   const recentHosts = useShellStore((s) => s.recentHosts);
@@ -80,10 +82,10 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
   );
   const hasMultipleLocalShells = orderedShells.length > 1;
   const localShellTitle = activeLocalShell.profile
-    ? `Open Local Shell (${activeLocalShell.profile.name})`
+    ? t('Open Local Shell ({name})', { name: label(activeLocalShell.profile.name) })
     : activeLocalShell.shell
-      ? `Open Local Shell (${activeLocalShell.shell})`
-      : 'Open Local Shell';
+      ? t('Open Local Shell ({name})', { name: activeLocalShell.shell })
+      : t('Open Local Shell');
 
   const openSavedIds = useMemo(
     () =>
@@ -110,7 +112,7 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
       <div className="w-full max-w-4xl grid grid-cols-1 md:grid-cols-2 gap-5">
         {/* Left Column: New Local Shell + Saved Workspaces + Saved Hosts */}
         <section
-          aria-label="Workspace Start Actions"
+          aria-label={t('Workspace Start Actions')}
           className="rounded-xl border border-[var(--border-subtle)] p-4 flex flex-col gap-4 min-w-0"
           style={{ backgroundColor: 'var(--bg-surface)' }}
         >
@@ -123,7 +125,7 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
                 >
                   <button
                     type="button"
-                    aria-label="Create First Local Shell"
+                    aria-label={t('Create First Local Shell')}
                     title={localShellTitle}
                     onClick={() => {
                       setShellMenuOpen(false);
@@ -132,14 +134,14 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
                     className="h-8 px-2.5 rounded-l-md text-xs text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]/70 flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5 text-[var(--accent)]" />
-                    Local Shell
+                    {t('Local Shell')}
                   </button>
                   <button
                     type="button"
-                    aria-label="Select Local Shell"
+                    aria-label={t('Select Local Shell')}
                     aria-haspopup="menu"
                     aria-expanded={shellMenuOpen}
-                    title="Choose Local Shell"
+                    title={t('Choose Local Shell')}
                     onClick={() => setShellMenuOpen((prev) => !prev)}
                     className={`h-8 px-1.5 rounded-r-md border-l border-[var(--border-subtle)] flex items-center justify-center transition-colors cursor-pointer ${
                       shellMenuOpen
@@ -157,7 +159,7 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
                   {shellMenuOpen && (
                     <div
                       role="menu"
-                      aria-label="Local Shell Menu"
+                      aria-label={t('Local Shell Menu')}
                       style={{
                         backgroundColor: 'var(--bg-elevated)',
                         borderColor: 'var(--border-subtle)',
@@ -165,7 +167,7 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
                       className="lighterm-pop-enter absolute left-0 top-full mt-1.5 z-50 w-64 rounded-xl border shadow-2xl p-1.5 space-y-0.5 text-left"
                     >
                       <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                        Local Shells
+                        {t('Local Shells')}
                       </div>
                       {orderedShells.map(({ profile, isDefault }) => (
                         <button
@@ -184,7 +186,7 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
                           <div className="flex items-center gap-2 min-w-0">
                             <Terminal className="w-3.5 h-3.5 text-[var(--success)] shrink-0" />
                             <div className="min-w-0">
-                              <div className="text-xs font-medium truncate">{profile.name}</div>
+                              <div className="text-xs font-medium truncate">{label(profile.name)}</div>
                               <div className="text-[10px] font-mono text-[var(--text-muted)] truncate">
                                 {profile.shell}
                               </div>
@@ -192,7 +194,7 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
                           </div>
                           {isDefault && (
                             <span className="px-1.5 py-0 rounded text-[9px] font-medium bg-[var(--accent)]/15 text-[var(--accent)] shrink-0">
-                              Default
+                              {t('Default')}
                             </span>
                           )}
                         </button>
@@ -208,7 +210,7 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
                         className="w-full px-2.5 py-1.5 rounded-lg flex items-center gap-2 text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)] transition-colors cursor-pointer"
                       >
                         <Settings className="w-3 h-3 shrink-0" />
-                        Configure Default Shell…
+                        {t('Configure Default Shell…')}
                       </button>
                     </div>
                   )}
@@ -216,13 +218,13 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
               ) : (
                 <button
                   type="button"
-                  aria-label="Create First Local Shell"
+                  aria-label={t('Create First Local Shell')}
                   title={localShellTitle}
                   onClick={() => void shellService.createLocalSession()}
                   className="h-8 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)]/70 text-xs text-[var(--text-primary)] hover:border-[var(--accent)] hover:bg-[var(--bg-elevated)]/70 flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  Local Shell
+                  {t('Local Shell')}
                 </button>
               )}
               <button
@@ -231,7 +233,7 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
                 className="h-8 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)]/70 text-xs text-[var(--text-primary)] hover:border-[var(--accent)] flex items-center gap-1.5 shrink-0"
               >
                 <Command className="w-3.5 h-3.5 text-[var(--accent)]" />
-                Host Palette
+                {t('Host Palette')}
               </button>
               <button
                 type="button"
@@ -239,14 +241,13 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
                 className="h-8 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)]/70 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--accent)] flex items-center gap-1 shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                SSH Host
+                {t('SSH Host')}
               </button>
             </div>
           ) : (
             <div className="space-y-2.5">
               <p className="text-xs text-[var(--text-muted)] leading-relaxed">
-                Local shell is disabled in Web App mode by default. Connect to an SSH host, or
-                enable local shell in Settings → Web App.
+                {t('Local shell is disabled in Web App mode by default. Connect to an SSH host, or enable local shell in Settings → Web App.')}
               </p>
               <div className="flex items-center gap-2 flex-wrap">
                 <button
@@ -255,7 +256,7 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
                   className="h-8 px-3 rounded-md bg-[var(--accent)] text-[#0f111a] text-xs font-medium flex items-center gap-1.5 hover:opacity-90"
                 >
                   <Server className="w-3.5 h-3.5" />
-                  New SSH Host
+                  {t('New SSH Host')}
                 </button>
                 <button
                   type="button"
@@ -263,7 +264,7 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
                   className="h-8 px-3 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)]/70 text-xs text-[var(--text-primary)] hover:border-[var(--accent)] flex items-center gap-1.5"
                 >
                   <Settings className="w-3.5 h-3.5" />
-                  Web App Settings
+                  {t('Web App Settings')}
                 </button>
               </div>
             </div>
@@ -273,12 +274,12 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
           <div className="border-t border-[var(--border-subtle)] pt-3 min-w-0">
             <div className="flex items-center justify-between gap-2 mb-2">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Saved Workspaces ({sortedSavedWorkspaces.length})
+                {t('Saved Workspaces ({count})', { count: sortedSavedWorkspaces.length })}
               </span>
             </div>
             {sortedSavedWorkspaces.length === 0 ? (
               <div className="px-3 py-2.5 rounded-lg border border-dashed border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
-                No saved workspaces yet.
+                {t('No saved workspaces yet.')}
               </div>
             ) : (
               <div className="space-y-1 max-h-44 overflow-y-auto lighterm-scroll pr-0.5">
@@ -302,12 +303,12 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
                             </span>
                             {isOpen && (
                               <span className="px-1 py-0 rounded text-[9px] font-medium bg-[var(--accent)]/15 text-[var(--accent)] shrink-0">
-                                Open
+                                {t('Open')}
                               </span>
                             )}
                           </div>
                           <div className="text-[11px] font-mono text-[var(--text-muted)] truncate">
-                            {count} {count === 1 ? 'terminal' : 'terminals'} · {presetLabel}
+                            {t(count === 1 ? '{count} terminal · {layout}' : '{count} terminals · {layout}', { count, layout: label(presetLabel) })}
                           </div>
                         </div>
                       </div>
@@ -323,7 +324,7 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
           <div className="border-t border-[var(--border-subtle)] pt-3 min-w-0">
             <div className="flex items-center justify-between gap-2 mb-2">
               <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Saved Hosts ({hosts.length})
+                {t('Saved Hosts ({count})', { count: hosts.length })}
               </span>
               <button
                 type="button"
@@ -331,12 +332,12 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
                 className="text-[11px] text-[var(--accent)] hover:underline flex items-center gap-0.5"
               >
                 <Plus className="w-3 h-3" />
-                Add
+                {t('Add')}
               </button>
             </div>
             {hosts.length === 0 ? (
               <div className="px-3 py-2.5 rounded-lg border border-dashed border-[var(--border-subtle)] text-xs text-[var(--text-muted)]">
-                No saved SSH hosts yet.
+                {t('No saved SSH hosts yet.')}
               </div>
             ) : (
               <div className="space-y-1 max-h-52 overflow-y-auto lighterm-scroll pr-0.5">
@@ -366,7 +367,7 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
                     <div className="flex items-center gap-1.5 shrink-0">
                       {host.group && (
                         <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-app)] text-[var(--text-muted)]">
-                          {host.group}
+                          {host.group === 'Default' ? t('Default') : host.group}
                         </span>
                       )}
                       <Play className="w-3 h-3 text-[var(--accent)] opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -380,7 +381,7 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
 
         {/* Right Column: Recent Hosts */}
         <section
-          aria-label="Recent Hosts"
+          aria-label={t('Recent Hosts')}
           className="rounded-xl border border-[var(--border-subtle)] p-4 flex flex-col gap-3 min-w-0"
           style={{ backgroundColor: 'var(--bg-surface)' }}
         >
@@ -388,18 +389,18 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
             <div className="flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5 text-[var(--accent)]" />
               <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                Recent Hosts ({resolvedRecentHosts.length})
+                {t('Recent Hosts ({count})', { count: resolvedRecentHosts.length })}
               </span>
             </div>
             {resolvedRecentHosts.length > 0 && (
               <button
                 type="button"
-                aria-label="Clear Recent Hosts"
+                aria-label={t('Clear Recent Hosts')}
                 onClick={() => void shellService.clearRecentHosts()}
                 className="text-[11px] text-[var(--text-muted)] hover:text-[var(--danger)] flex items-center gap-1"
               >
                 <Trash2 className="w-3 h-3" />
-                Clear
+                {t('Clear')}
               </button>
             )}
           </div>
@@ -407,9 +408,9 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
           {resolvedRecentHosts.length === 0 ? (
             <div className="flex-1 min-h-[180px] rounded-lg border border-dashed border-[var(--border-subtle)] flex flex-col items-center justify-center gap-1.5 px-4 text-center">
               <Clock className="w-6 h-6 text-[var(--text-muted)] opacity-50" />
-              <p className="text-xs text-[var(--text-muted)]">No recently opened hosts yet.</p>
+              <p className="text-xs text-[var(--text-muted)]">{t('No recently opened hosts yet.')}</p>
               <p className="text-[11px] text-[var(--text-muted)]/80">
-                Hosts you connect to will appear here for quick reconnect.
+                {t('Hosts you connect to will appear here for quick reconnect.')}
               </p>
             </div>
           ) : (
@@ -441,18 +442,19 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
 
                     <div className="flex flex-col items-end gap-0.5 shrink-0">
                       <span className="text-[10px] text-[var(--text-muted)]">
-                        {formatRelativeTime(entry.lastConnectedAt)}
+                        {formatRelativeTime(entry.lastConnectedAt, locale)}
                       </span>
                       <span className="text-[10px] px-1.5 py-0 rounded bg-[var(--bg-app)] text-[var(--text-muted)]">
-                        {entry.group || (entry.hostId ? 'Saved' : 'Quick')}
+                        {entry.group === 'Default' ? t('Default') : !entry.hostId && entry.group === 'Quick Connect'
+                          ? t('Quick Connect') : entry.group || (entry.hostId ? t('Saved') : t('Quick'))}
                       </span>
                     </div>
                   </button>
 
                   <button
                     type="button"
-                    aria-label={`Remove recent host ${entry.name}`}
-                    title="Remove from Recent Hosts"
+                    aria-label={t('Remove recent host {name}', { name: entry.name })}
+                    title={t('Remove from Recent Hosts')}
                     onClick={(e) => {
                       e.stopPropagation();
                       void shellService.removeRecentHost(entry.key);
@@ -469,7 +471,7 @@ export const WorkspaceEmptyView: React.FC<WorkspaceEmptyViewProps> = ({ localShe
       </div>
 
       <p className="mt-4 text-[11px] text-[var(--text-muted)] text-center">
-        Drag any drawer or floating viewport here to dock.
+        {t('Drag any drawer or floating viewport here to dock.')}
       </p>
     </div>
   );

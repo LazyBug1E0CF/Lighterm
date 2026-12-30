@@ -9,6 +9,7 @@ import { ShellStatusBar } from './components/shell/ShellStatusBar';
 import { ShellTopBar } from './components/shell/ShellTopBar';
 import { UpdateModal } from './components/shell/UpdateModal';
 import { invokeTauri, isTauriRuntime, isWebRuntime } from './core/ipc';
+import { useI18n } from './core/i18n';
 import { shellService, useShellStore } from './core/shellService';
 import { updateService } from './core/updateService';
 import { useWebAuthStore } from './core/webTransport';
@@ -22,6 +23,7 @@ import { getThemePreset, hexToRgba } from './themes/presets';
 import { matchesShortcut } from './utils/shortcuts';
 
 const LightermShell: React.FC = () => {
+  const { t, feedback } = useI18n();
   const settings = useShellStore((s) => s.settings);
   const statusBannerError = useShellStore((s) => s.statusBannerError);
   const maximized = useWindowStore((s) => s.maximized);
@@ -136,11 +138,12 @@ const LightermShell: React.FC = () => {
         <div className="px-3 py-1.5 flex items-center justify-between text-xs bg-[var(--danger)]/15 border-b border-[var(--danger)]/40 text-[var(--danger)] shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">{statusBannerError}</span>
+            <span className="truncate">{feedback(statusBannerError)}</span>
           </div>
           <button
             type="button"
             onClick={() => shellService.clearBannerError()}
+            aria-label={t('Close message')}
             className="p-0.5 rounded hover:bg-white/10"
           >
             <X className="w-3.5 h-3.5" />
@@ -163,6 +166,11 @@ const LightermShell: React.FC = () => {
 };
 
 export const App: React.FC = () => {
+  const { locale } = useI18n();
+  useEffect(() => {
+    document.documentElement.lang = locale;
+  }, [locale]);
+
   const webMode = isWebRuntime();
   const authRequired = useWebAuthStore((s) => s.authRequired);
   const authenticated = useWebAuthStore((s) => s.authenticated);

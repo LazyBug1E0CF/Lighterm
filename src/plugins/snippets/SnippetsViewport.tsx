@@ -1,11 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CornerDownLeft, Pencil, Play, Plus, Search, Trash2, X } from 'lucide-react';
+import { useI18n } from '../../core/i18n';
 import { shellService } from '../../core/shellService';
 import { usePluginConfig } from '../../kernel';
 import type { ViewportComponentProps } from '../../kernel/types';
 import type { Snippet } from '../../types';
 import {
   DEFAULT_SNIPPETS_CONFIG,
+  snippetCategory,
+  snippetTitle,
   snippetsClient,
   useSnippetsPluginStore,
 } from './snippetsClient';
@@ -21,6 +24,7 @@ function extractPlaceholders(command: string): string[] {
 }
 
 export const SnippetsViewport: React.FC<ViewportComponentProps> = () => {
+  const { t } = useI18n();
   const snippets = useSnippetsPluginStore((s) => s.snippets);
   const { config: snippetsConfig } = usePluginConfig(
     'lighterm.snippets',
@@ -54,9 +58,11 @@ export const SnippetsViewport: React.FC<ViewportComponentProps> = () => {
       (s) =>
         s.title.toLowerCase().includes(q) ||
         s.command.toLowerCase().includes(q) ||
-        s.category.toLowerCase().includes(q),
+        s.category.toLowerCase().includes(q) ||
+        snippetTitle(s, t).toLowerCase().includes(q) ||
+        snippetCategory(s, t).toLowerCase().includes(q),
     );
-  }, [snippets, query]);
+  }, [snippets, query, t]);
 
   const openEditor = (snip?: Snippet) => {
     if (snip) {
@@ -124,18 +130,18 @@ export const SnippetsViewport: React.FC<ViewportComponentProps> = () => {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter snippets..."
+            placeholder={t('Filter snippets...')}
             className="w-full h-7 pl-7 pr-2 text-xs rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] outline-none"
           />
         </div>
         <button
           type="button"
           onClick={() => openEditor()}
-          aria-label="New Snippet"
+          aria-label={t('New Snippet')}
           className="h-7 px-2 rounded-md text-xs font-medium flex items-center gap-1 bg-[var(--accent)] text-[#0f111a] hover:opacity-90 shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>New</span>
+          <span>{t('New')}</span>
         </button>
       </div>
 
@@ -146,7 +152,7 @@ export const SnippetsViewport: React.FC<ViewportComponentProps> = () => {
         >
           <div className="flex items-center justify-between">
             <span className="font-medium text-[var(--text-primary)]">
-              {editing ? 'Edit Snippet' : 'New Snippet'}
+              {editing ? t('Edit Snippet') : t('New Snippet')}
             </span>
             <button
               type="button"
@@ -160,21 +166,21 @@ export const SnippetsViewport: React.FC<ViewportComponentProps> = () => {
             type="text"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="Title (e.g. Tail Nginx)"
+            placeholder={t('Title (e.g. Tail Nginx)')}
             className="w-full h-7 px-2 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
           />
           <input
             type="text"
-            value={category}
+            value={category === 'General' ? t('General') : category}
             onChange={(e) => setCategory(e.target.value)}
-            placeholder="Category (e.g. Docker)"
+            placeholder={t('Category (e.g. Docker)')}
             className="w-full h-7 px-2 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
           />
           <textarea
             rows={2}
             value={command}
             onChange={(e) => setCommand(e.target.value)}
-            placeholder="Command (supports {{var}} placeholders)"
+            placeholder={t('Command (supports {{var}} placeholders)')}
             className="w-full p-2 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-mono text-[11px] outline-none focus:border-[var(--accent)]"
           />
           <div className="flex items-center justify-between">
@@ -184,13 +190,13 @@ export const SnippetsViewport: React.FC<ViewportComponentProps> = () => {
                 checked={autoExecute}
                 onChange={(e) => setAutoExecute(e.target.checked)}
               />
-              Auto-execute
+              {t('Auto-execute')}
             </label>
             <button
               type="submit"
               className="h-6 px-2.5 rounded bg-[var(--accent)] text-[#0f111a] font-medium"
             >
-              Save
+              {t('Save')}
             </button>
           </div>
         </form>
@@ -203,7 +209,7 @@ export const SnippetsViewport: React.FC<ViewportComponentProps> = () => {
         >
           <div className="flex items-center justify-between">
             <span className="font-medium text-[var(--accent)]">
-              Fill variables: {pendingSnippet.snippet.title}
+              {t('Fill variables: {title}', { title: snippetTitle(pendingSnippet.snippet, t) })}
             </span>
             <button
               type="button"
@@ -232,7 +238,7 @@ export const SnippetsViewport: React.FC<ViewportComponentProps> = () => {
             type="submit"
             className="w-full h-7 rounded bg-[var(--accent)] text-[#0f111a] font-medium"
           >
-            {pendingSnippet.execute ? 'Run Command' : 'Insert Command'}
+            {pendingSnippet.execute ? t('Run Command') : t('Insert Command')}
           </button>
         </form>
       )}
@@ -245,10 +251,10 @@ export const SnippetsViewport: React.FC<ViewportComponentProps> = () => {
           >
             <div className="flex items-center justify-between gap-1">
               <span className="text-xs font-medium text-[var(--text-primary)] truncate">
-                {snip.title}
+                {snippetTitle(snip, t)}
               </span>
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-[var(--bg-elevated)] text-[var(--text-muted)] shrink-0">
-                {snip.category}
+                {snippetCategory(snip, t)}
               </span>
             </div>
             <div className="mt-1 font-mono text-[11px] text-[var(--text-muted)] truncate">
@@ -259,27 +265,27 @@ export const SnippetsViewport: React.FC<ViewportComponentProps> = () => {
                 <button
                   type="button"
                   onClick={() => void triggerSnippet(snip, true)}
-                  title="Execute in Active Shell"
+                  title={t('Execute in Active Shell')}
                   className="px-2 py-0.5 rounded text-[10px] font-medium bg-[var(--accent)]/15 text-[var(--accent)] hover:bg-[var(--accent)]/25 flex items-center gap-1"
                 >
                   <Play className="w-2.5 h-2.5" />
-                  Run
+                  {t('Run')}
                 </button>
                 <button
                   type="button"
                   onClick={() => void triggerSnippet(snip, false)}
-                  title="Insert without running"
+                  title={t('Insert without running')}
                   className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center gap-1"
                 >
                   <CornerDownLeft className="w-2.5 h-2.5" />
-                  Insert
+                  {t('Insert')}
                 </button>
               </div>
               <div className="flex items-center gap-0.5 opacity-60 group-hover:opacity-100">
                 <button
                   type="button"
                   onClick={() => openEditor(snip)}
-                  aria-label={`Edit ${snip.title}`}
+                  aria-label={t('Edit {name}', { name: snippetTitle(snip, t) })}
                   className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
                   <Pencil className="w-3 h-3" />
@@ -287,7 +293,7 @@ export const SnippetsViewport: React.FC<ViewportComponentProps> = () => {
                 <button
                   type="button"
                   onClick={() => void snippetsClient.remove(snip.id)}
-                  aria-label={`Delete ${snip.title}`}
+                  aria-label={t('Delete {name}', { name: snippetTitle(snip, t) })}
                   className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--danger)]"
                 >
                   <Trash2 className="w-3 h-3" />

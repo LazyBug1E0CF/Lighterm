@@ -1,4 +1,5 @@
 import { hasBackendRuntime, invokeBackend, readLs, writeLs } from '../core/ipc';
+import { LanguageRegistry, type LanguagePack } from '../core/language';
 import type { BackendPluginInfo } from '../types';
 import {
   VIEWPORT_POSITIONS,
@@ -44,6 +45,19 @@ export function definePlugin(def: PluginDefinition): PluginDefinition {
   return def;
 }
 
+export function defineLanguagePack(
+  def: Omit<PluginDefinition, 'activate' | 'kind'> & Omit<LanguagePack, 'name' | 'pluginId'>,
+): PluginDefinition {
+  const { locale, messages, ...metadata } = def;
+  return definePlugin({
+    ...metadata,
+    kind: 'language-pack',
+    activate(ctx) {
+      ctx.registerLanguagePack({ locale, name: def.name, messages });
+    },
+  });
+}
+
 function isPromiseLike(val: unknown): val is PromiseLike<unknown> {
   return (
     typeof val === 'object' &&
@@ -55,6 +69,7 @@ function isPromiseLike(val: unknown): val is PromiseLike<unknown> {
 
 interface PluginEntry {
   def: PluginDefinition;
+  builtin: boolean;
   enabled: boolean;
   active: boolean;
   failedActivation?: boolean;
@@ -72,6 +87,7 @@ const EMPTY_SLOTS = (): Record<SlotName, SlotContribution[]> => ({
 });
 
 export class PluginKernel {
+  readonly languages = new LanguageRegistry();
   private coreServices = new Map<string, unknown>();
   private pluginServices = new Map<string, { pluginId: string; impl: unknown }>();
   private plugins = new Map<string, PluginEntry>();
@@ -82,6 +98,7 @@ export class PluginKernel {
   private pluginConfigs = new Map<string, { rawLs: string | null; data: Record<string, unknown> }>();
   private slots = EMPTY_SLOTS();
   private commands = new Map<string, CommandDescriptor>();
+  private commandsDirty = false;
 
   private started = false;
   private revision = 0;
@@ -314,7 +331,11 @@ export class PluginKernel {
     }
   }
 
-  register(def: PluginDefinition): void {
+  isBuiltinPlugin(id: string): boolean {
+    return this.plugins.get(id)?.builtin ?? false;
+  }
+
+  register(def: PluginDefinition, source: 'builtin' | 'external' = 'external'): void {
     validatePluginDefinition(def);
 
     const existing = this.plugins.get(def.id);
@@ -322,6 +343,7 @@ export class PluginKernel {
       this.pluginOrder.push(def.id);
       this.plugins.set(def.id, {
         def,
+        builtin: source === 'builtin',
         enabled: def.alwaysOn ? true : (def.defaultEnabled ?? true),
         active: false,
         disposers: [],
@@ -349,6 +371,7 @@ export class PluginKernel {
     }
 
     existing.def = def;
+    existing.builtin = source === 'builtin';
     existing.error = undefined;
     existing.failedActivation = false;
     existing.enabled = def.alwaysOn
@@ -370,6 +393,19 @@ export class PluginKernel {
     this.drainActivationNotifications();
   }
 
+  // Web sign-in needs translations before authenticated plugins or backend RPCs can run.
+  startLanguagePacks(): void {
+    if (this.started) return;
+    const stored = readLs<Record<string, boolean>>(LS_ENABLED_PLUGINS, () => ({}));
+    for (const entry of this.plugins.values()) {
+      if (entry.def.kind !== 'language-pack') continue;
+      entry.enabled = entry.def.alwaysOn || (stored[entry.def.id] ?? entry.def.defaultEnabled ?? true);
+      if (this.canActivate(entry)) this.tryActivateEntry(entry);
+    }
+    this.rebuildSnapshot();
+    this.drainActivationNotifications();
+  }
+
   async start(initialEnabled?: Record<string, boolean>): Promise<void> {
     const stored = initialEnabled ?? readLs<Record<string, boolean>>(LS_ENABLED_PLUGINS, () => ({}));
 
@@ -383,6 +419,7 @@ export class PluginKernel {
       } else {
         entry.enabled = entry.def.defaultEnabled ?? true;
       }
+      if (!entry.enabled && entry.active) this.deactivateRecursive(id, new Set());
     }
 
     this.started = true;
@@ -505,7 +542,7 @@ export class PluginKernel {
   }
 
   private async syncBackendPlugin(id: string, enabled: boolean): Promise<void> {
-    if (!hasBackendRuntime()) return;
+    if (!hasBackendRuntime() || this.plugins.get(id)?.def.kind === 'language-pack') return;
     try {
       await invokeBackend('plugins_set_enabled', { id, enabled });
     } catch {
@@ -572,6 +609,10 @@ export class PluginKernel {
 
     return {
       pluginId,
+      t: (key, values) => this.languages.getSnapshot().t(key, values),
+      registerLanguagePack: (pack) => {
+        disposers.push(this.languages.register({ ...pack, pluginId }));
+      },
       inject: ((serviceName: string) => {
         const svc = this.getService(serviceName);
         if (svc === undefined) {
@@ -694,16 +735,17 @@ export class PluginKernel {
       registerCommand: (command): (() => void) => {
         const full: CommandDescriptor = { ...command, pluginId };
         this.commands.set(full.id, full);
+        if (entry.active) this.scheduleCommandRefresh();
         const remove = () => {
-          const cur = this.commands.get(full.id);
-          if (cur?.pluginId === pluginId) {
-            this.commands.delete(full.id);
-          }
+          if (this.commands.get(full.id) !== full) return;
+          this.commands.delete(full.id);
+          if (entry.active) this.scheduleCommandRefresh();
         };
         disposers.push(remove);
         return () => {
           remove();
-          this.rebuildSnapshot();
+          const index = disposers.indexOf(remove);
+          if (index >= 0) disposers.splice(index, 1);
         };
       },
       getConfig: <T extends Record<string, unknown>>(defaults: T): T =>
@@ -829,12 +871,24 @@ export class PluginKernel {
     }
   }
 
+  // History and snippet plugins replace whole lists of commands at once. Publish
+  // the final list, including newly registered items, after the synchronous batch.
+  private scheduleCommandRefresh(): void {
+    if (this.commandsDirty) return;
+    this.commandsDirty = true;
+    queueMicrotask(() => {
+      if (this.commandsDirty) this.rebuildSnapshot();
+    });
+  }
+
   private rebuildSnapshot(): void {
+    this.commandsDirty = false;
     const statuses: PluginRuntimeStatus[] = this.pluginOrder
       .map((id) => this.plugins.get(id))
       .filter((entry): entry is PluginEntry => Boolean(entry))
       .map((entry) => ({
         id: entry.def.id,
+        kind: entry.def.kind,
         name: entry.def.name,
         version: entry.def.version,
         description: entry.def.description,
@@ -948,6 +1002,7 @@ export class PluginKernel {
     this.pluginConfigs.clear();
     this.slots = EMPTY_SLOTS();
     this.commands.clear();
+    this.languages.reset();
     this.activationListeners.clear();
     this.pendingActivations = [];
     this.started = false;

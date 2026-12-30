@@ -1,6 +1,7 @@
 import type React from 'react';
 import type { ShellService } from '../core/shellService';
 import type { LayoutService } from '../layout/layoutStore';
+import type { LanguagePack, Translate } from '../core/language';
 import type { HostConfig } from '../types';
 
 export interface LightermServiceMap {
@@ -126,12 +127,16 @@ export interface CommandDescriptor {
   group: string;
   label: string;
   subtitle?: string;
+  /** Dynamic built-in commands format their own text, including literal user data. */
+  display?: (t: Translate) => { label: string; subtitle?: string };
   shortcut?: string;
   run: () => Promise<void> | void;
 }
 
 export interface PluginContext {
   readonly pluginId: string;
+  /** Resolves the current language at invocation time, including for slot renderers. */
+  readonly t: Translate;
   inject<T = undefined, K extends string = string>(
     serviceName: K,
   ): [T] extends [undefined]
@@ -149,6 +154,7 @@ export interface PluginContext {
         : T)
     | undefined;
   provide<T>(serviceName: string, impl: T): void;
+  registerLanguagePack(pack: Omit<LanguagePack, 'pluginId'>): void;
   registerViewport(descriptor: ViewportRegistration): () => void;
   registerSettingsPage(page: Omit<PluginSettingsPageDescriptor, 'pluginId'>): () => void;
   registerSlot(contribution: Omit<SlotContribution, 'pluginId'>): () => void;
@@ -161,6 +167,7 @@ export interface PluginContext {
 
 export interface PluginDefinition {
   id: string;
+  kind?: 'language-pack';
   name: string;
   version: string;
   description: string;
@@ -175,6 +182,7 @@ export interface PluginDefinition {
 
 export interface PluginRuntimeStatus {
   id: string;
+  kind?: PluginDefinition['kind'];
   name: string;
   version: string;
   description: string;

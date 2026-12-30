@@ -8,6 +8,7 @@ import { pluginKernel } from '../kernel/PluginKernel';
 import { layoutService, useLayoutStore } from '../layout/layoutStore';
 import { historyPlugin } from './history';
 import { hostsPlugin } from './hosts';
+import { registerLanguagePacks } from './languages';
 import { monitorPanelService, monitorPlugin } from './monitor';
 import { sftpPlugin } from './sftp';
 import { snippetsPlugin } from './snippets';
@@ -18,16 +19,15 @@ let bootstrapPromise: Promise<void> | null = null;
 let unsubPluginActivated: (() => void) | null = null;
 
 export function registerBuiltinPlugins(kernel = pluginKernel): void {
+  registerLanguagePacks(kernel);
   kernel.provideCoreService('core:shell', shellService);
   kernel.provideCoreService('core:layout', layoutService);
 
-  kernel.register(terminalPlugin);
-  kernel.register(hostsPlugin);
-  kernel.register(monitorPlugin);
-  kernel.register(sftpPlugin);
-  kernel.register(snippetsPlugin);
-  kernel.register(historyPlugin);
-  kernel.register(syncPlugin);
+  for (const plugin of [
+    terminalPlugin, hostsPlugin, monitorPlugin, sftpPlugin, snippetsPlugin, historyPlugin, syncPlugin,
+  ]) {
+    kernel.register(plugin, 'builtin');
+  }
 }
 
 // Populate plugin metadata immediately on module load before the first React render.

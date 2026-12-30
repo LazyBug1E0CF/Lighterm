@@ -14,6 +14,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
+import { useI18n } from '../../core/i18n';
 import { isWebRuntime, pickBrowserFile, pickOpenFile, pickSaveFile } from '../../core/ipc';
 import { shellService, useShellStore } from '../../core/shellService';
 import type { ViewportComponentProps } from '../../kernel/types';
@@ -33,6 +34,7 @@ function formatBytes(bytes: number): string {
 }
 
 export const SftpViewport: React.FC<ViewportComponentProps> = () => {
+  const { t, locale, feedback } = useI18n();
   const hosts = useShellStore((s) => s.hosts);
   const sftpHostId = useSftpPluginStore((s) => s.hostId);
   const sftpPath = useSftpPluginStore((s) => s.path);
@@ -79,8 +81,8 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
       await sftpClient.uploadFile(file);
       return;
     }
-    const picked = await pickOpenFile('Upload File via SFTP');
-    const localPath = picked ?? window.prompt('Local file path to upload:');
+    const picked = await pickOpenFile(t('Upload File via SFTP'));
+    const localPath = picked ?? window.prompt(t('Local file path to upload:'));
     if (!localPath) return;
     const fileName = localPath.split(/[/\\]/).pop() || 'upload.bin';
     await sftpClient.upload(localPath, fileName);
@@ -91,8 +93,8 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
       await sftpClient.download(entry, entry.name);
       return;
     }
-    const picked = await pickSaveFile('Save Remote File', entry.name);
-    const localPath = picked ?? window.prompt('Save to local path:', `./${entry.name}`);
+    const picked = await pickSaveFile(t('Save Remote File'), entry.name);
+    const localPath = picked ?? window.prompt(t('Save to local path:'), `./${entry.name}`);
     if (!localPath) return;
     await sftpClient.download(entry, localPath);
   };
@@ -101,7 +103,7 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
 
   return (
     <section
-      aria-label="SFTP File Browser"
+      aria-label={t('SFTP File Browser')}
       className="flex-1 flex flex-col min-w-0 min-h-0 text-xs"
       style={{ backgroundColor: 'var(--bg-surface)' }}
     >
@@ -109,14 +111,14 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
       <div className="h-9 px-3 flex items-center justify-between gap-2 border-b border-[var(--border-subtle)] shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <select
-            aria-label="SFTP Host"
+            aria-label={t('SFTP Host')}
             value={sftpHostId ?? ''}
             onChange={(e) => {
               if (e.target.value) void sftpClient.openForHost(e.target.value);
             }}
             className="h-6 px-2 rounded bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none max-w-[180px]"
           >
-            <option value="">Select SSH Host...</option>
+            <option value="">{t('Select SSH Host...')}</option>
             {hosts.map((h) => (
               <option key={h.id} value={h.id}>
                 {h.name || `${h.username}@${h.host}`}
@@ -127,7 +129,7 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
           <button
             type="button"
             onClick={goParent}
-            title="Up One Directory"
+            title={t('Up One Directory')}
             disabled={!sftpHostId || sftpPath === '/'}
             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] disabled:opacity-35"
           >
@@ -153,7 +155,7 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
                     onClick={() => void sftpClient.navigate(c.path)}
                     className="px-1 rounded hover:bg-[var(--bg-elevated)] text-[var(--text-primary)] truncate"
                   >
-                    {c.label === '/' ? 'root' : c.label}
+                    {c.label === '/' ? t('root') : c.label}
                   </button>
                 </React.Fragment>
               ))}
@@ -176,7 +178,7 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
             className="h-6 px-2 rounded bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent)] border border-[var(--border-subtle)] disabled:opacity-40 flex items-center gap-1"
           >
             <Upload className="w-3 h-3" />
-            <span>Upload</span>
+            <span>{t('Upload')}</span>
           </button>
           <button
             type="button"
@@ -185,12 +187,12 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
             className="h-6 px-2 rounded bg-[var(--bg-elevated)] text-[var(--text-primary)] border border-[var(--border-subtle)] disabled:opacity-40 flex items-center gap-1"
           >
             <FolderPlus className="w-3 h-3" />
-            <span>New Folder</span>
+            <span>{t('New Folder')}</span>
           </button>
           <button
             type="button"
             onClick={() => sftpClient.toggleHidden()}
-            title={sftpShowHidden ? 'Hide Dotfiles' : 'Show Dotfiles'}
+            title={sftpShowHidden ? t('Hide Dotfiles') : t('Show Dotfiles')}
             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
           >
             {sftpShowHidden ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
@@ -199,7 +201,7 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
             type="button"
             onClick={() => void sftpClient.refresh()}
             disabled={!sftpHostId}
-            title="Refresh"
+            title={t('Refresh')}
             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${sftpLoading ? 'animate-spin' : ''}`} />
@@ -218,27 +220,27 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
           }}
           className="px-3 py-1.5 flex items-center gap-2 border-b border-[var(--border-subtle)] bg-[var(--bg-app)]/70"
         >
-          <span className="text-[var(--text-muted)]">Folder name:</span>
+          <span className="text-[var(--text-muted)]">{t('Folder name:')}</span>
           <input
             type="text"
             autoFocus
             value={newFolderName}
             onChange={(e) => setNewFolderName(e.target.value)}
-            placeholder="new-folder"
+            placeholder={t('new-folder')}
             className="h-6 px-2 rounded bg-[var(--bg-surface)] border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
           />
           <button
             type="submit"
             className="h-6 px-2.5 rounded bg-[var(--accent)] text-[#0f111a] font-medium"
           >
-            Create
+            {t('Create')}
           </button>
           <button
             type="button"
             onClick={() => setMkdirOpen(false)}
             className="text-[var(--text-muted)] hover:text-[var(--text-primary)]"
           >
-            Cancel
+            {t('Cancel')}
           </button>
         </form>
       )}
@@ -247,24 +249,24 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
         {!sftpHostId ? (
           <div className="h-full flex items-center justify-center text-[var(--text-muted)] px-4 text-center">
             {hosts.length === 0
-              ? 'Save an SSH host first to browse remote files over SFTP.'
-              : 'Select an SSH host above to browse its remote filesystem.'}
+              ? t('Save an SSH host first to browse remote files over SFTP.')
+              : t('Select an SSH host above to browse its remote filesystem.')}
           </div>
         ) : sftpError ? (
-          <div className="p-4 text-[var(--danger)]">SFTP Error: {sftpError}</div>
+          <div className="p-4 text-[var(--danger)]">{t('SFTP Error:')} {feedback(sftpError)}</div>
         ) : sftpLoading && visibleEntries.length === 0 ? (
           <div className="h-full flex items-center justify-center gap-2 text-[var(--text-muted)]">
-            <Loader2 className="w-4 h-4 animate-spin" /> Loading directory...
+            <Loader2 className="w-4 h-4 animate-spin" /> {t('Loading directory...')}
           </div>
         ) : (
           <table className="w-full text-left border-collapse">
             <thead className="sticky top-0 bg-[var(--bg-surface)] border-b border-[var(--border-subtle)] text-[10px] uppercase text-[var(--text-muted)]">
               <tr>
-                <th className="py-1.5 px-3 font-medium">Name</th>
-                <th className="py-1.5 px-2 font-medium w-24">Size</th>
-                <th className="py-1.5 px-2 font-medium w-28">Permissions</th>
-                <th className="py-1.5 px-2 font-medium w-36">Modified</th>
-                <th className="py-1.5 px-3 font-medium w-28 text-right">Actions</th>
+                <th className="py-1.5 px-3 font-medium">{t('Name')}</th>
+                <th className="py-1.5 px-2 font-medium w-24">{t('Size')}</th>
+                <th className="py-1.5 px-2 font-medium w-28">{t('Permissions')}</th>
+                <th className="py-1.5 px-2 font-medium w-36">{t('Modified')}</th>
+                <th className="py-1.5 px-3 font-medium w-28 text-right">{t('Actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[var(--border-subtle)]/40">
@@ -322,7 +324,7 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
                   </td>
                   <td className="py-1.5 px-2 text-[11px] text-[var(--text-muted)]">
                     {entry.modifiedAt
-                      ? new Date(entry.modifiedAt * 1000).toLocaleString()
+                      ? new Date(entry.modifiedAt * 1000).toLocaleString(locale)
                       : '—'}
                   </td>
                   <td className="py-1.5 px-3 text-right">
@@ -330,7 +332,7 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
                       <button
                         type="button"
                         onClick={() => void shellService.sendTextToActiveSession(entry.path, false)}
-                        title="Insert Remote Path into Active Shell"
+                        title={t('Insert Remote Path into Active Shell')}
                         className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       >
                         <Terminal className="w-3 h-3" />
@@ -339,7 +341,7 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
                         <button
                           type="button"
                           onClick={() => void handleDownload(entry)}
-                          title="Download"
+                          title={t('Download')}
                           className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--accent)]"
                         >
                           <Download className="w-3 h-3" />
@@ -351,7 +353,7 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
                           setRenamingEntry(entry);
                           setRenameDraft(entry.name);
                         }}
-                        title="Rename"
+                        title={t('Rename')}
                         className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       >
                         <Pencil className="w-3 h-3" />
@@ -359,7 +361,7 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
                       <button
                         type="button"
                         onClick={() => void sftpClient.remove(entry)}
-                        title="Delete"
+                        title={t('Delete')}
                         className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--danger)]"
                       >
                         <Trash2 className="w-3 h-3" />
@@ -376,7 +378,7 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
       {latestTransfer && (
         <div className="h-6 px-3 flex items-center justify-between border-t border-[var(--border-subtle)] bg-[var(--bg-app)]/70 text-[11px]">
           <span className="truncate text-[var(--text-muted)]">
-            {latestTransfer.direction === 'upload' ? 'Uploading' : 'Downloading'}{' '}
+            {latestTransfer.direction === 'upload' ? t('Uploading') : t('Downloading')}{' '}
             <strong className="text-[var(--text-primary)]">{latestTransfer.fileName}</strong>
           </span>
           <div className="flex items-center gap-2 shrink-0">
@@ -398,7 +400,7 @@ export const SftpViewport: React.FC<ViewportComponentProps> = () => {
               />
             </div>
             <span className="text-[var(--text-muted)] font-mono">
-              {latestTransfer.done ? 'Done' : formatBytes(latestTransfer.bytesTransferred)}
+              {latestTransfer.done ? t('Done') : formatBytes(latestTransfer.bytesTransferred)}
             </span>
           </div>
         </div>

@@ -1,5 +1,6 @@
 import React from 'react';
 import { RotateCcw } from 'lucide-react';
+import { useI18n } from '../../core/i18n';
 import { CustomSelect, type SelectOption } from '../../components/common/CustomSelect';
 import { type PluginSettingsPageProps, usePluginConfig } from '../../kernel';
 import {
@@ -22,6 +23,7 @@ const PROCESS_SORT_OPTIONS: SelectOption[] = [
 ];
 
 export const MonitorSettingsPage: React.FC<PluginSettingsPageProps> = ({ pluginId }) => {
+  const { t, label } = useI18n();
   const { config, updateConfig, resetConfig } = usePluginConfig(
     pluginId,
     DEFAULT_MONITOR_CONFIG,
@@ -33,24 +35,24 @@ export const MonitorSettingsPage: React.FC<PluginSettingsPageProps> = ({ pluginI
       <div className="grid grid-cols-2 gap-4">
         <div>
           <span className="font-semibold text-[var(--text-primary)] block mb-1">
-            Sampling Refresh Interval
+            {t('Sampling Refresh Interval')}
           </span>
           <CustomSelect
-            ariaLabel="Monitor Refresh Interval"
+            ariaLabel={t('Monitor Refresh Interval')}
             value={String(config.pollIntervalMs)}
-            options={POLL_INTERVAL_OPTIONS}
+            options={POLL_INTERVAL_OPTIONS.map((option) => ({ ...option, label: label(option.label) }))}
             onChange={(val) => void updateConfig({ pollIntervalMs: Number(val) })}
           />
         </div>
 
         <div>
           <span className="font-semibold text-[var(--text-primary)] block mb-1">
-            Default Process Sort
+            {t('Default Process Sort')}
           </span>
           <CustomSelect
-            ariaLabel="Default Process Sort"
+            ariaLabel={t('Default Process Sort')}
             value={config.defaultProcessSort}
-            options={PROCESS_SORT_OPTIONS}
+            options={PROCESS_SORT_OPTIONS.map((option) => ({ ...option, label: label(option.label) }))}
             onChange={(val) =>
               void updateConfig({
                 defaultProcessSort: val === 'mem' ? 'mem' : 'cpu',
@@ -62,14 +64,14 @@ export const MonitorSettingsPage: React.FC<PluginSettingsPageProps> = ({ pluginI
 
       <div>
         <div className="flex items-center justify-between mb-2">
-          <span className="font-semibold text-[var(--text-primary)]">Visible Status Cards</span>
+          <span className="font-semibold text-[var(--text-primary)]">{t('Visible Status Cards')}</span>
           <button
             type="button"
             onClick={() => monitorPanelService.resetPanels()}
             className="h-6 px-2 rounded border border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--accent)] flex items-center gap-1"
           >
             <RotateCcw className="w-3 h-3" />
-            Reset Default Panels
+            {t('Reset Default Panels')}
           </button>
         </div>
 
@@ -95,10 +97,10 @@ export const MonitorSettingsPage: React.FC<PluginSettingsPageProps> = ({ pluginI
                 />
                 <span className="min-w-0">
                   <span className="block font-medium text-[var(--text-primary)]">
-                    {panel.title}
+                    {label(panel.title)}
                   </span>
                   <span className="block text-[10px] text-[var(--text-muted)]">
-                    {panel.description}
+                    {label(panel.description)}
                   </span>
                 </span>
               </label>
@@ -114,7 +116,7 @@ export const MonitorSettingsPage: React.FC<PluginSettingsPageProps> = ({ pluginI
           className="h-7 px-2.5 rounded-md border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--accent)] flex items-center gap-1"
         >
           <RotateCcw className="w-3 h-3" />
-          Reset Plugin Settings
+          {t('Reset Plugin Settings')}
         </button>
       </div>
     </div>

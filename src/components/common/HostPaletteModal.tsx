@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Clock, Plus, Search, Server, Terminal } from 'lucide-react';
+import { useI18n } from '../../core/i18n';
 import { isWebRuntime } from '../../core/ipc';
 import {
   formatRelativeTime,
@@ -27,6 +28,7 @@ interface HostPaletteItem {
 }
 
 export const HostPaletteModal: React.FC = () => {
+  const { t, label, locale } = useI18n();
   const open = useShellStore((s) => s.hostPaletteOpen);
   const hosts = useShellStore((s) => s.hosts);
   const recentHosts = useShellStore((s) => s.recentHosts);
@@ -58,7 +60,7 @@ export const HostPaletteModal: React.FC = () => {
         section: 'Recent Hosts',
         label: entry.name,
         subtitle: `${entry.username}@${entry.host}:${entry.port}`,
-        badge: formatRelativeTime(entry.lastConnectedAt),
+        badge: formatRelativeTime(entry.lastConnectedAt, locale),
         color: entry.color,
         searchText: `${entry.name} ${entry.username}@${entry.host}:${entry.port} ${entry.group ?? ''}`,
         run: async () => {
@@ -72,7 +74,7 @@ export const HostPaletteModal: React.FC = () => {
       section: 'Saved Hosts',
       label: host.name || `${host.username}@${host.host}`,
       subtitle: `${host.username}@${host.host}:${host.port}`,
-      badge: host.group || 'SSH',
+      badge: host.group === 'Default' ? t('Default') : host.group || 'SSH',
       color: host.color,
       searchText: `${host.name} ${host.username}@${host.host}:${host.port} ${host.group}`,
       run: async () => {
@@ -87,11 +89,11 @@ export const HostPaletteModal: React.FC = () => {
       ? orderedShells.map(({ profile, isDefault }) => ({
           id: `local-shell-${profile.id}`,
           section: 'Local Terminals',
-          label: profile.name,
+          label: label(profile.name),
           subtitle: profile.description
-            ? `${profile.description} · ${profile.shell}`
+            ? `${label(profile.description)} · ${profile.shell}`
             : profile.shell,
-          badge: isDefault ? 'Default' : 'Local',
+          badge: isDefault ? t('Default') : t('Local'),
           searchText: `${profile.name} ${profile.shell} ${profile.description ?? ''} local terminal`,
           run: async () => {
             await shellService.createLocalSession({
@@ -108,8 +110,8 @@ export const HostPaletteModal: React.FC = () => {
       quickItems.push({
         id: 'quick-connect',
         section: 'Quick Connect',
-        label: `Connect: ${parsedQuick.username}@${parsedQuick.host}:${parsedQuick.port}`,
-        subtitle: 'Quick SSH Connection',
+        label: t('Connect: {name}', { name: `${parsedQuick.username}@${parsedQuick.host}:${parsedQuick.port}` }),
+        subtitle: t('Quick SSH Connection'),
         badge: 'SSH',
         searchText: query,
         run: async () => {
@@ -123,9 +125,13 @@ export const HostPaletteModal: React.FC = () => {
     return all.filter(
       (item) =>
         item.searchText.toLowerCase().includes(q) ||
+        item.label.toLowerCase().includes(q) ||
+        item.subtitle?.toLowerCase().includes(q) ||
+        item.badge?.toLowerCase().includes(q) ||
+        t(item.section).toLowerCase().includes(q) ||
         item.section.toLowerCase().includes(q),
     );
-  }, [recentHosts, hosts, localShells, settings, localShellAllowed, query]);
+  }, [t, label, locale, recentHosts, hosts, localShells, settings, localShellAllowed, query]);
 
   const sections = useMemo(() => {
     const order: HostPaletteSection[] = [
@@ -164,7 +170,7 @@ export const HostPaletteModal: React.FC = () => {
     >
       <div
         role="dialog"
-        aria-label="Host Palette"
+        aria-label={t('Host Palette')}
         onClick={(e) => e.stopPropagation()}
         className="w-full max-w-xl rounded-xl border shadow-2xl overflow-hidden"
         style={{
@@ -198,8 +204,8 @@ export const HostPaletteModal: React.FC = () => {
             }}
             placeholder={
               localShellAllowed
-                ? 'Search recent hosts, saved hosts, local terminals, or user@host[:port]...'
-                : 'Search recent hosts, saved hosts, or user@host[:port]...'
+                ? t('Search recent hosts, saved hosts, local terminals, or user@host[:port]...')
+                : t('Search recent hosts, saved hosts, or user@host[:port]...')
             }
             className="flex-1 bg-transparent text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] outline-none"
           />
@@ -208,13 +214,13 @@ export const HostPaletteModal: React.FC = () => {
         <div className="max-h-96 overflow-y-auto lighterm-scroll p-1.5 space-y-2 text-xs">
           {items.length === 0 ? (
             <div className="py-6 text-center text-[var(--text-muted)]">
-              {localShellAllowed ? 'No matching hosts or local terminals' : 'No matching hosts'}
+              {localShellAllowed ? t('No matching hosts or local terminals') : t('No matching hosts')}
             </div>
           ) : (
             sections.map((section) => (
               <div key={section.title}>
                 <div className="px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  {section.title}
+                  {t(section.title)}
                 </div>
                 <div className="space-y-0.5">
                   {section.items.map(({ item, flatIdx }) => (
@@ -269,7 +275,7 @@ export const HostPaletteModal: React.FC = () => {
           className="px-3 py-2 border-t border-[var(--border-subtle)] flex items-center justify-between text-[11px] text-[var(--text-muted)]"
           style={{ backgroundColor: 'var(--bg-elevated)' }}
         >
-          <span>↑↓ Navigate · Enter Connect · Esc Close</span>
+          <span>{t('↑↓ Navigate · Enter Connect · Esc Close')}</span>
           <button
             type="button"
             onClick={() => {
@@ -279,7 +285,7 @@ export const HostPaletteModal: React.FC = () => {
             className="text-[var(--accent)] hover:underline flex items-center gap-1"
           >
             <Plus className="w-3 h-3" />
-            New SSH Host
+            {t('New SSH Host')}
           </button>
         </div>
       </div>

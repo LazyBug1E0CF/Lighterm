@@ -101,7 +101,7 @@ export const monitorPlugin = definePlugin({
           onClick={toggle}
           className="flex items-center gap-1 hover:text-[var(--text-primary)]"
         >
-          <Activity className="w-3 h-3" /> Status
+          <Activity className="w-3 h-3" /> {ctx.t('Status')}
         </button>
       ),
     });

@@ -26,6 +26,8 @@ import {
   Terminal,
   X,
 } from 'lucide-react';
+import type { Translate } from '../../core/language';
+import { useI18n } from '../../core/i18n';
 import { useShellStore } from '../../core/shellService';
 import { usePluginConfig } from '../../kernel';
 import { pluginKernel } from '../../kernel/PluginKernel';
@@ -115,14 +117,14 @@ function formatBytes(bytes: number): string {
   return `${val >= 100 || idx === 0 ? val.toFixed(0) : val.toFixed(1)} ${units[idx]}`;
 }
 
-function formatUptime(secs: number): string {
-  if (!secs || secs <= 0) return '0m';
+function formatUptime(secs: number, t: Translate): string {
+  if (!secs || secs <= 0) return t('{minutes}m', { minutes: 0 });
   const days = Math.floor(secs / 86400);
   const hours = Math.floor((secs % 86400) / 3600);
   const mins = Math.floor((secs % 3600) / 60);
-  if (days > 0) return `${days}d ${hours}h ${mins}m`;
-  if (hours > 0) return `${hours}h ${mins}m`;
-  return `${mins}m`;
+  if (days > 0) return t('{days}d {hours}h {minutes}m', { days, hours, minutes: mins });
+  if (hours > 0) return t('{hours}h {minutes}m', { hours, minutes: mins });
+  return t('{minutes}m', { minutes: mins });
 }
 
 function meterColor(percent: number): string {
@@ -245,6 +247,7 @@ const StatusPanelCard: React.FC<StatusPanelCardProps> = ({
   onRemove,
   children,
 }) => {
+  const { t } = useI18n();
   if (isGhost) {
     return (
       <div className="p-2.5 rounded-lg border border-[var(--accent)]/60 bg-[var(--bg-app)]/70 space-y-1.5">
@@ -277,7 +280,7 @@ const StatusPanelCard: React.FC<StatusPanelCardProps> = ({
       <section
         data-monitor-panel-id={panelId}
         data-panel-placeholder="true"
-        aria-label={`${title} Status Panel`}
+        aria-label={t('{title} Status Panel', { title })}
         style={dragStyle}
         className="relative rounded-lg border border-dashed border-[var(--accent)]/55 bg-[var(--accent)]/[0.06] pointer-events-none"
       />
@@ -288,7 +291,7 @@ const StatusPanelCard: React.FC<StatusPanelCardProps> = ({
     <section
       data-monitor-panel-id={panelId}
       data-panel-displaced={animateDisplacement && displacementY !== 0 ? 'true' : 'false'}
-      aria-label={`${title} Status Panel`}
+      aria-label={t('{title} Status Panel', { title })}
       style={dragStyle}
       className="relative group p-2.5 rounded-lg border border-[var(--border-subtle)]/70 hover:border-[var(--border-subtle)] bg-[var(--bg-app)]/50 space-y-1.5 transition-colors"
     >
@@ -299,8 +302,8 @@ const StatusPanelCard: React.FC<StatusPanelCardProps> = ({
         <div
           role="button"
           tabIndex={0}
-          aria-label={`Drag to reorder ${title} Panel`}
-          title="Drag to reorder or drag outside to open as independent viewport (or use Up/Down arrows)"
+          aria-label={t('Drag to reorder {title} Panel', { title })}
+          title={t('Drag to reorder or drag outside to open as independent viewport (or use Up/Down arrows)')}
           onKeyDown={(e) => {
             if (e.key === 'ArrowUp') {
               e.preventDefault();
@@ -324,8 +327,8 @@ const StatusPanelCard: React.FC<StatusPanelCardProps> = ({
               type="button"
               data-no-panel-drag="true"
               onClick={onDetach}
-              title={`Open ${title} as Independent Viewport`}
-              aria-label={`Detach ${title} as Viewport`}
+              title={t('Open {title} as Independent Viewport', { title })}
+              aria-label={t('Detach {title} as Viewport', { title })}
               className="hidden group-hover:inline-flex focus-visible:inline-flex items-center justify-center p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--accent)] hover:bg-[var(--bg-elevated)]"
             >
               <ExternalLink className="w-3 h-3" />
@@ -335,8 +338,8 @@ const StatusPanelCard: React.FC<StatusPanelCardProps> = ({
             type="button"
             data-no-panel-drag="true"
             onClick={onRemove}
-            title={`Remove ${title} Panel`}
-            aria-label={`Remove ${title} Panel`}
+            title={t('Remove {title} Panel', { title })}
+            aria-label={t('Remove {title} Panel', { title })}
             className="hidden group-hover:inline-flex focus-visible:inline-flex items-center justify-center p-0.5 rounded text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--bg-elevated)]"
           >
             <X className="w-3 h-3" />
@@ -475,6 +478,7 @@ type TelemetryState = ReturnType<typeof useMonitorTelemetry>;
 function getPanelHeaderExtras(
   panelId: MonitorPanelId,
   telemetry: TelemetryState,
+  t: Translate,
 ): {
   icon: React.ReactNode;
   headerMeta?: React.ReactNode;
@@ -506,7 +510,7 @@ function getPanelHeaderExtras(
               color: stats.source === 'ssh' ? 'var(--accent)' : 'var(--success)',
             }}
           >
-            {stats.source}
+            {stats.source === 'ssh' ? t('ssh') : t('local')}
           </span>
         ),
       };
@@ -515,7 +519,7 @@ function getPanelHeaderExtras(
         icon: <Cpu className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />,
         headerMeta: (
           <span className="text-[10px] text-[var(--text-muted)] shrink-0">
-            ({stats.cpuCores}c)
+            {t('({count}c)', { count: stats.cpuCores })}
           </span>
         ),
         headerRight: (
@@ -567,7 +571,7 @@ function getPanelHeaderExtras(
                   : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'
               }`}
             >
-              MEM
+              {t('MEM')}
             </button>
           </div>
         ),
@@ -575,7 +579,7 @@ function getPanelHeaderExtras(
   }
 }
 
-function renderPanelBodyContent(panelId: MonitorPanelId, telemetry: TelemetryState): React.ReactNode {
+function renderPanelBodyContent(panelId: MonitorPanelId, telemetry: TelemetryState, t: Translate): React.ReactNode {
   const { stats, cpuHistory, rxHistory, txHistory, sortedProcesses, memPercent, swapPercent } =
     telemetry;
   if (!stats) return null;
@@ -586,7 +590,7 @@ function renderPanelBodyContent(panelId: MonitorPanelId, telemetry: TelemetrySta
         <>
           <div className="font-semibold text-[var(--text-primary)] truncate">{stats.hostname}</div>
           <div className="text-[11px] text-[var(--text-muted)] truncate">
-            {stats.osName} {stats.arch ? `· ${stats.arch}` : ''}
+            {stats.osName === 'Windows / Lighterm Preview' ? t('Windows / Lighterm Preview') : stats.osName} {stats.arch ? `· ${stats.arch}` : ''}
           </div>
           {stats.kernelVersion && (
             <div className="text-[10px] font-mono text-[var(--text-muted)] truncate">
@@ -595,13 +599,13 @@ function renderPanelBodyContent(panelId: MonitorPanelId, telemetry: TelemetrySta
           )}
           <div className="pt-1 flex items-center justify-between text-[11px] border-t border-[var(--border-subtle)]/50">
             <span className="text-[var(--text-muted)]">
-              Up{' '}
+              {t('Up')}{' '}
               <strong className="text-[var(--text-primary)]">
-                {formatUptime(stats.uptimeSecs)}
+                {formatUptime(stats.uptimeSecs, t)}
               </strong>
             </span>
             <span className="font-mono text-[10px] text-[var(--text-muted)]">
-              Load {stats.loadAvg.map((v) => v.toFixed(2)).join(' ')}
+              {t('Load')} {stats.loadAvg.map((v) => v.toFixed(2)).join(' ')}
             </span>
           </div>
         </>
@@ -637,15 +641,15 @@ function renderPanelBodyContent(panelId: MonitorPanelId, telemetry: TelemetrySta
               />
             </div>
             <div className="flex justify-between text-[10px] font-mono text-[var(--text-muted)]">
-              <span>{formatBytes(stats.memUsedBytes)} used</span>
-              <span>{formatBytes(stats.memTotalBytes)} total</span>
+              <span>{t('{value} used', { value: formatBytes(stats.memUsedBytes) })}</span>
+              <span>{t('{value} total', { value: formatBytes(stats.memTotalBytes) })}</span>
             </div>
           </div>
 
           {stats.swapTotalBytes > 0 && (
             <div className="pt-1.5 border-t border-[var(--border-subtle)]/40 space-y-1">
               <div className="flex justify-between text-[10px] text-[var(--text-muted)]">
-                <span>Swap</span>
+                <span>{t('Swap')}</span>
                 <span className="font-mono">
                   {formatBytes(stats.swapUsedBytes)} / {formatBytes(stats.swapTotalBytes)}
                 </span>
@@ -683,8 +687,8 @@ function renderPanelBodyContent(panelId: MonitorPanelId, telemetry: TelemetrySta
           />
 
           <div className="flex justify-between text-[10px] font-mono text-[var(--text-muted)]">
-            <span>Total ↓ {formatBytes(stats.netTotalRxBytes)}</span>
-            <span>Total ↑ {formatBytes(stats.netTotalTxBytes)}</span>
+            <span>{t('Total ↓')} {formatBytes(stats.netTotalRxBytes)}</span>
+            <span>{t('Total ↑')} {formatBytes(stats.netTotalTxBytes)}</span>
           </div>
         </>
       );
@@ -715,7 +719,7 @@ function renderPanelBodyContent(panelId: MonitorPanelId, telemetry: TelemetrySta
           ))}
         </div>
       ) : (
-        <div className="text-[11px] text-[var(--text-muted)]">No mounted disks detected</div>
+        <div className="text-[11px] text-[var(--text-muted)]">{t('No mounted disks detected')}</div>
       );
 
     case 'processes':
@@ -739,7 +743,7 @@ function renderPanelBodyContent(panelId: MonitorPanelId, telemetry: TelemetrySta
           ))}
         </div>
       ) : (
-        <div className="text-[11px] text-[var(--text-muted)]">No process data available</div>
+        <div className="text-[11px] text-[var(--text-muted)]">{t('No process data available')}</div>
       );
   }
 }
@@ -747,10 +751,11 @@ function renderPanelBodyContent(panelId: MonitorPanelId, telemetry: TelemetrySta
 export const MonitorSinglePanelViewport: React.FC<
   ViewportComponentProps & { panelId: MonitorPanelId }
 > = ({ panelId, onClose }) => {
+  const { t, label, feedback } = useI18n();
   const [paused, setPaused] = useState(false);
   const telemetry = useMonitorTelemetry(paused, true);
   const meta = MONITOR_PANEL_META_MAP[panelId];
-  const extras = getPanelHeaderExtras(panelId, telemetry);
+  const extras = getPanelHeaderExtras(panelId, telemetry, t);
 
   const handleReturnToMonitor = () => {
     monitorPanelService.addPanel(panelId);
@@ -759,7 +764,7 @@ export const MonitorSinglePanelViewport: React.FC<
 
   return (
     <section
-      aria-label={`${meta.title} Viewport`}
+      aria-label={t('{title} Viewport', { title: label(meta.title) })}
       data-monitor-standalone-panel={panelId}
       className="flex-1 flex flex-col min-w-0 min-h-0 select-none text-xs"
       style={{ backgroundColor: 'var(--bg-surface)' }}
@@ -769,7 +774,7 @@ export const MonitorSinglePanelViewport: React.FC<
           {extras.icon}
           <span className="text-[11px] font-medium text-[var(--text-muted)] truncate">
             {telemetry.targetKey === 'local'
-              ? 'Local'
+              ? t('Local')
               : telemetry.activeHostConfig?.host ?? 'SSH'}
           </span>
           {extras.headerMeta}
@@ -780,18 +785,18 @@ export const MonitorSinglePanelViewport: React.FC<
           <button
             type="button"
             onClick={handleReturnToMonitor}
-            title={`Return ${meta.title} to System Status`}
-            aria-label={`Return ${meta.title} to System Status`}
+            title={t('Return {title} to System Status', { title: label(meta.title) })}
+            aria-label={t('Return {title} to System Status', { title: label(meta.title) })}
             className="px-1.5 py-0.5 rounded border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10px] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--accent)] flex items-center gap-1"
           >
             <ArrowLeft className="w-2.5 h-2.5" />
-            <span>Merge</span>
+            <span>{t('Merge')}</span>
           </button>
           <button
             type="button"
             onClick={() => setPaused((v) => !v)}
-            title={paused ? 'Resume Auto Refresh' : 'Pause Auto Refresh'}
-            aria-label={paused ? `Resume ${meta.title}` : `Pause ${meta.title}`}
+            title={paused ? t('Resume Auto Refresh') : t('Pause Auto Refresh')}
+            aria-label={paused ? t('Resume {title}', { title: label(meta.title) }) : t('Pause {title}', { title: label(meta.title) })}
             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
           >
             {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
@@ -799,8 +804,8 @@ export const MonitorSinglePanelViewport: React.FC<
           <button
             type="button"
             onClick={() => void telemetry.fetchStats()}
-            title="Refresh Now"
-            aria-label={`Refresh ${meta.title}`}
+            title={t('Refresh Now')}
+            aria-label={t('Refresh {title}', { title: label(meta.title) })}
             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${telemetry.loading ? 'animate-spin' : ''}`} />
@@ -811,14 +816,14 @@ export const MonitorSinglePanelViewport: React.FC<
       <div className="flex-1 min-h-0 overflow-y-auto lighterm-scroll p-2.5 space-y-2">
         {telemetry.error && (
           <div className="p-2 rounded-md border border-[var(--danger)]/40 bg-[var(--danger)]/10 text-[11px] text-[var(--danger)] break-words">
-            {telemetry.error}
+            {feedback(telemetry.error)}
           </div>
         )}
 
         {!telemetry.stats && !telemetry.error ? (
-          <div className="py-10 text-center text-[var(--text-muted)]">Collecting metrics...</div>
+          <div className="py-10 text-center text-[var(--text-muted)]">{t('Collecting metrics...')}</div>
         ) : telemetry.stats ? (
-          renderPanelBodyContent(panelId, telemetry)
+          renderPanelBodyContent(panelId, telemetry, t)
         ) : null}
       </div>
     </section>
@@ -836,6 +841,7 @@ export function createMonitorSinglePanelViewport(
 }
 
 export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) => {
+  const { t, label, feedback } = useI18n();
   const panels = useMonitorPanelStore((s) => s.panels);
   const [paused, setPaused] = useState(false);
   const [addMenuOpen, setAddMenuOpen] = useState(false);
@@ -1252,14 +1258,14 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
             panelDrag.gap,
           )
         : 0;
-    const extras = getPanelHeaderExtras(panelId, telemetry);
+    const extras = getPanelHeaderExtras(panelId, telemetry, t);
     const canDetach = Boolean(pluginKernel.getViewportDescriptor(meta.viewportTypeId));
 
     return (
       <StatusPanelCard
         key={panelId}
         panelId={panelId}
-        title={meta.title}
+        title={label(meta.title)}
         icon={extras.icon}
         headerMeta={extras.headerMeta}
         headerRight={extras.headerRight}
@@ -1274,7 +1280,7 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
         onDetach={canDetach ? () => handleDetachPanel(panelId) : undefined}
         onRemove={() => handleRemovePanel(panelId)}
       >
-        {renderPanelBodyContent(panelId, telemetry)}
+        {renderPanelBodyContent(panelId, telemetry, t)}
       </StatusPanelCard>
     );
   };
@@ -1282,14 +1288,14 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
   return (
     <aside
       ref={asideRef}
-      aria-label="System Status Panel"
+      aria-label={t('System Status Panel')}
       className="flex-1 flex flex-col min-w-0 min-h-0 select-none text-xs"
       style={{ backgroundColor: 'var(--bg-surface)' }}
     >
       {/* Toolbar */}
       <div className="h-8 px-2.5 flex items-center justify-between border-b border-[var(--border-subtle)] shrink-0">
         <span className="text-[11px] font-medium text-[var(--text-muted)] truncate">
-          {targetKey === 'local' ? 'Local Telemetry' : `Remote (${activeHostConfig?.host ?? 'SSH'})`}
+          {targetKey === 'local' ? t('Local Telemetry') : t('Remote ({host})', { host: activeHostConfig?.host ?? 'SSH' })}
         </span>
         <div className="flex items-center gap-0.5 shrink-0">
           {/* Add / Manage Status Panels Menu */}
@@ -1297,8 +1303,8 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
             <button
               type="button"
               onClick={() => setAddMenuOpen((v) => !v)}
-              title="Add Status Panel"
-              aria-label="Add Status Panel"
+              title={t('Add Status Panel')}
+              aria-label={t('Add Status Panel')}
               aria-haspopup="menu"
               aria-expanded={addMenuOpen}
               className={`relative p-1 rounded hover:bg-[var(--bg-elevated)] ${
@@ -1316,7 +1322,7 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
             {addMenuOpen && (
               <div
                 role="menu"
-                aria-label="Add Status Panel Menu"
+                aria-label={t('Add Status Panel Menu')}
                 className="lighterm-pop-enter absolute -right-10 top-full mt-1 z-50 w-52 py-1.5 rounded-lg border shadow-2xl text-xs"
                 style={{
                   backgroundColor: 'var(--bg-elevated)',
@@ -1324,7 +1330,7 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
                 }}
               >
                 <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                  Status Panels
+                  {t('Status Panels')}
                 </div>
                 {MONITOR_PANEL_CATALOG.map((meta) => {
                   const Icon = PANEL_ICON_MAP[meta.id];
@@ -1335,7 +1341,7 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
                       type="button"
                       role="menuitem"
                       disabled={isAdded}
-                      title={meta.description}
+                      title={label(meta.description)}
                       onClick={() => handleAddPanel(meta.id)}
                       className={`w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left transition-colors ${
                         isAdded
@@ -1349,12 +1355,12 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
                             isAdded ? 'text-[var(--text-muted)]' : PANEL_ICON_COLOR_MAP[meta.id]
                           }`}
                         />
-                        <span className="truncate">{meta.title}</span>
+                        <span className="truncate">{label(meta.title)}</span>
                       </span>
                       {isAdded ? (
                         <span className="flex items-center gap-1 text-[10px] text-[var(--text-muted)] shrink-0">
                           <Check className="w-3 h-3 text-[var(--success)]" />
-                          Added
+                          {t('Added')}
                         </span>
                       ) : (
                         <Plus className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
@@ -1373,7 +1379,7 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
                     className="w-full px-3 py-1.5 flex items-center gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--accent)]/20"
                   >
                     <Plus className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-                    <span>Add All Panels</span>
+                    <span>{t('Add All Panels')}</span>
                   </button>
                 )}
 
@@ -1389,7 +1395,7 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
                   }`}
                 >
                   <RotateCcw className="w-3.5 h-3.5 shrink-0" />
-                  <span>Reset Default Layout</span>
+                  <span>{t('Reset Default Layout')}</span>
                 </button>
               </div>
             )}
@@ -1398,8 +1404,8 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
           <button
             type="button"
             onClick={() => setPaused((v) => !v)}
-            title={paused ? 'Resume Auto Refresh' : 'Pause Auto Refresh'}
-            aria-label={paused ? 'Resume Monitor' : 'Pause Monitor'}
+            title={paused ? t('Resume Auto Refresh') : t('Pause Auto Refresh')}
+            aria-label={paused ? t('Resume Monitor') : t('Pause Monitor')}
             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
           >
             {paused ? <Play className="w-3.5 h-3.5" /> : <Pause className="w-3.5 h-3.5" />}
@@ -1407,8 +1413,8 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
           <button
             type="button"
             onClick={() => void fetchStats()}
-            title="Refresh Now"
-            aria-label="Refresh System Status"
+            title={t('Refresh Now')}
+            aria-label={t('Refresh System Status')}
             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
@@ -1425,16 +1431,16 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
       >
         {error && (
           <div className="p-2 rounded-md border border-[var(--danger)]/40 bg-[var(--danger)]/10 text-[11px] text-[var(--danger)] break-words">
-            {error}
+            {feedback(error)}
           </div>
         )}
 
         {panels.length === 0 ? (
           <div
-            aria-label="Empty Status Panels"
+            aria-label={t('Empty Status Panels')}
             className="p-4 rounded-lg border border-dashed border-[var(--border-subtle)] bg-[var(--bg-app)]/35 text-center space-y-2.5"
           >
-            <div className="text-[11px] text-[var(--text-muted)]">No status panels visible</div>
+            <div className="text-[11px] text-[var(--text-muted)]">{t('No status panels visible')}</div>
             <div className="flex items-center justify-center gap-2">
               <button
                 type="button"
@@ -1442,7 +1448,7 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
                 className="px-2.5 py-1 rounded text-[11px] font-medium bg-[var(--accent)]/15 text-[var(--accent)] hover:bg-[var(--accent)]/25 flex items-center gap-1"
               >
                 <Plus className="w-3 h-3" />
-                Add Panel
+                {t('Add Panel')}
               </button>
               <button
                 type="button"
@@ -1450,12 +1456,12 @@ export const MonitorViewport: React.FC<ViewportComponentProps> = ({ viewport }) 
                 className="px-2.5 py-1 rounded text-[11px] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center gap-1"
               >
                 <RotateCcw className="w-3 h-3" />
-                Restore Defaults
+                {t('Restore Defaults')}
               </button>
             </div>
           </div>
         ) : !stats && !error ? (
-          <div className="py-10 text-center text-[var(--text-muted)]">Collecting metrics...</div>
+          <div className="py-10 text-center text-[var(--text-muted)]">{t('Collecting metrics...')}</div>
         ) : stats ? (
           panels.map((panelId, index) => renderPanel(panelId, index))
         ) : null}

@@ -13,6 +13,7 @@ import type {
   SavedTerminalSlot,
   SavedWorkspace,
 } from '../types';
+import { displayWorkspaceName } from './i18n';
 import { makeUuid } from './ipc';
 import { shellService, useShellStore } from './shellService';
 import { windowControls } from './windowControls';
@@ -232,11 +233,14 @@ export const workspaceManager = {
       throw new Error('Workspace not found');
     }
 
-    const payload = serializeWorkspaceSnapshot(ws, layoutState.viewports, overrideName);
+    // The first save makes the displayed default name permanent. A language switch
+    // must never rename a saved workspace or change its synced data.
+    const name = overrideName ?? displayWorkspaceName(ws, pluginKernel.languages.getSnapshot().t);
+    const payload = serializeWorkspaceSnapshot(ws, layoutState.viewports, name);
     const saved = await shellService.saveWorkspaceRecord(payload);
 
     layoutService.setWorkspaceSavedId(ws.id, saved.id);
-    if (saved.name !== ws.name) {
+    if (ws.defaultNumber || saved.name !== ws.name) {
       layoutService.renameWorkspace(ws.id, saved.name);
     }
     return saved;
@@ -409,7 +413,7 @@ export const workspaceManager = {
         !sole.savedWorkspaceId &&
         !sole.dockRoot &&
         sole.floating.length === 0 &&
-        sole.name === 'Workspace 1'
+        sole.defaultNumber === 1
           ? sole.id
           : makeUuid('ws');
 

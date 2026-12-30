@@ -23,6 +23,12 @@ export function useKernel(): PluginKernel {
   return useContext(KernelContext);
 }
 
+export function useI18n() {
+  const { languages } = useKernel();
+  const state = useSyncExternalStore(languages.subscribe, languages.getSnapshot, languages.getSnapshot);
+  return { ...state, setLanguage: languages.setPreference };
+}
+
 export function useKernelSnapshot(): KernelSnapshot {
   const kernel = useKernel();
   return useSyncExternalStore(kernel.subscribe, kernel.getSnapshot, kernel.getSnapshot);
@@ -34,8 +40,12 @@ export function useSlotItems(slot: SlotName): SlotContribution[] {
 }
 
 export function usePluginStatuses(): PluginRuntimeStatus[] {
-  const snapshot = useKernelSnapshot();
-  return snapshot.statuses;
+  const kernel = useKernel();
+  const { label } = useI18n();
+  const { statuses } = useKernelSnapshot();
+  return useMemo(() => statuses.map((p) => kernel.isBuiltinPlugin(p.id)
+    ? { ...p, name: label(p.name), description: label(p.description) }
+    : p), [kernel, statuses, label]);
 }
 
 export function useViewportDescriptors(): Record<string, ViewportDescriptor> {
@@ -44,13 +54,23 @@ export function useViewportDescriptors(): Record<string, ViewportDescriptor> {
 }
 
 export function usePluginSettingsPages(): PluginSettingsPageDescriptor[] {
-  const snapshot = useKernelSnapshot();
-  return snapshot.settingsPages;
+  const kernel = useKernel();
+  const { label } = useI18n();
+  const { settingsPages } = useKernelSnapshot();
+  return useMemo(() => settingsPages.map((page) => kernel.isBuiltinPlugin(page.pluginId)
+    ? { ...page, title: label(page.title), description: page.description && label(page.description) }
+    : page), [kernel, settingsPages, label]);
 }
 
 export function useCommands(): CommandDescriptor[] {
-  const snapshot = useKernelSnapshot();
-  return snapshot.commands;
+  const kernel = useKernel();
+  const { label, t } = useI18n();
+  const { commands } = useKernelSnapshot();
+  return useMemo(() => commands.map((cmd) => {
+    if (!kernel.isBuiltinPlugin(cmd.pluginId)) return cmd;
+    if (cmd.display) return { ...cmd, ...cmd.display(t) };
+    return { ...cmd, label: label(cmd.label), subtitle: cmd.subtitle && label(cmd.subtitle) };
+  }), [kernel, commands, label, t]);
 }
 
 export function usePluginConfig<T extends Record<string, unknown>>(

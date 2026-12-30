@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo } from 'react';
 import { Sparkles, Terminal } from 'lucide-react';
+import { useI18n } from '../../core/i18n';
 import { CustomSelect, type SelectOption } from '../../components/common/CustomSelect';
 import { isWebRuntime } from '../../core/ipc';
 import {
@@ -23,6 +24,7 @@ const CURSOR_STYLE_OPTIONS: SelectOption[] = [
 ];
 
 export const TerminalSettingsTab: React.FC = () => {
+  const { t, label } = useI18n();
   const settings = useShellStore((s) => s.settings);
   const localShells = useShellStore((s) => s.localShells);
   const localShellsLoaded = useShellStore((s) => s.localShellsLoaded);
@@ -51,32 +53,34 @@ export const TerminalSettingsTab: React.FC = () => {
     const items: SelectOption[] = [
       {
         value: '',
-        label: `Auto (${autoProfile ? autoProfile.name : 'System Default'})`,
+        label: t('Auto ({name})', { name: autoProfile ? label(autoProfile.name) : t('System Default') }),
         description: autoProfile
-          ? `${autoProfile.shell} · Automatically selects modern shell`
-          : 'System default shell',
-        badge: 'Auto',
+          ? t('{shell} · Automatically selects modern shell', { shell: autoProfile.shell })
+          : t('System default shell'),
+        badge: t('Auto'),
         icon: <Sparkles className="w-3.5 h-3.5 text-[var(--accent)]" />,
       },
       ...availableShells.map((profile) => ({
         value: profile.shell,
-        label: profile.name,
+        label: label(profile.name),
         description: profile.shell,
-        badge: profile.isDefault ? 'Recommended' : undefined,
+        badge: profile.isDefault ? t('Recommended') : undefined,
         icon: <Terminal className="w-3.5 h-3.5 text-[var(--success)]" />,
       })),
     ];
     if (hasUnavailableConfigured) {
       items.push({
         value: configuredValue,
-        label: `Unavailable (${configuredValue})`,
-        description: 'Not installed on this system',
-        badge: 'Unavailable',
+        label: t('Unavailable ({name})', { name: configuredValue }),
+        description: t('Not installed on this system'),
+        badge: t('Unavailable'),
         icon: <Terminal className="w-3.5 h-3.5 text-[var(--warning)]" />,
       });
     }
     return items;
   }, [
+    t,
+    label,
     showDefaultLocalShellSetting,
     autoProfile,
     availableShells,
@@ -89,10 +93,10 @@ export const TerminalSettingsTab: React.FC = () => {
       {showDefaultLocalShellSetting && (
         <div>
           <span className="font-semibold text-[var(--text-primary)] block mb-1.5">
-            Default Local Shell
+            {t('Default Local Shell')}
           </span>
           <CustomSelect
-            ariaLabel="Default Local Shell"
+            ariaLabel={t('Default Local Shell')}
             value={configuredValue}
             options={shellOptions}
             onChange={(val) =>
@@ -102,28 +106,20 @@ export const TerminalSettingsTab: React.FC = () => {
             }
           />
           <p className="mt-1.5 text-[11px] text-[var(--text-muted)]">
-            {hasUnavailableConfigured ? (
-              <>
-                Configured shell <span className="font-mono text-[var(--warning)]">{configuredValue}</span> is
-                not available on this system — falling back to{' '}
-              </>
-            ) : (
-              <>
-                Used when clicking <span className="font-medium text-[var(--text-primary)]">+ Local Shell</span> or pressing{' '}
-                <span className="font-mono">{settings.shortcuts.newLocalTab}</span>. Active:{' '}
-              </>
-            )}
+            {hasUnavailableConfigured
+              ? t('Configured shell {shell} is not available on this system — falling back to', { shell: configuredValue })
+              : t('Used when clicking + Local Shell or pressing {shortcut}. Active:', { shortcut: settings.shortcuts.newLocalTab })}{' '}
             <span className="font-mono text-[var(--text-primary)]">
               {activeDefault.profile
-                ? `${activeDefault.profile.name} (${activeDefault.profile.shell})`
-                : activeDefault.shell ?? 'System Default'}
+                ? `${label(activeDefault.profile.name)} (${activeDefault.profile.shell})`
+                : activeDefault.shell ?? t('System Default')}
             </span>
           </p>
         </div>
       )}
 
       <div>
-        <label className="block font-semibold text-[var(--text-primary)] mb-1">Font Family</label>
+        <label className="block font-semibold text-[var(--text-primary)] mb-1">{t('Font Family')}</label>
         <input
           type="text"
           value={settings.fontFamily}
@@ -147,7 +143,7 @@ export const TerminalSettingsTab: React.FC = () => {
       <div className="grid grid-cols-2 gap-4">
         <label className="block">
           <span className="font-semibold text-[var(--text-primary)] block mb-1">
-            Font Size ({settings.fontSize}px)
+            {t('Font Size ({size}px)', { size: settings.fontSize })}
           </span>
           <input
             type="range"
@@ -164,7 +160,7 @@ export const TerminalSettingsTab: React.FC = () => {
 
         <label className="block">
           <span className="font-semibold text-[var(--text-primary)] block mb-1">
-            Line Height ({settings.lineHeight.toFixed(2)})
+            {t('Line Height ({height})', { height: settings.lineHeight.toFixed(2) })}
           </span>
           <input
             type="range"
@@ -182,18 +178,22 @@ export const TerminalSettingsTab: React.FC = () => {
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <span className="font-semibold text-[var(--text-primary)] block mb-1">Cursor Style</span>
+          <span className="font-semibold text-[var(--text-primary)] block mb-1">{t('Cursor Style')}</span>
           <CustomSelect
-            ariaLabel="Cursor Style"
+            ariaLabel={t('Cursor Style')}
             value={settings.cursorStyle}
-            options={CURSOR_STYLE_OPTIONS}
+            options={CURSOR_STYLE_OPTIONS.map((option) => ({
+              ...option,
+              label: label(option.label),
+              description: option.description && label(option.description),
+            }))}
             onChange={(val) => void shellService.updateSettings({ cursorStyle: val })}
           />
         </div>
 
         <label className="block">
           <span className="font-semibold text-[var(--text-primary)] block mb-1">
-            Scrollback Lines
+            {t('Scrollback Lines')}
           </span>
           <input
             type="number"
@@ -218,7 +218,7 @@ export const TerminalSettingsTab: React.FC = () => {
             checked={settings.cursorBlink}
             onChange={(e) => void shellService.updateSettings({ cursorBlink: e.target.checked })}
           />
-          Blink terminal cursor
+          {t('Blink terminal cursor')}
         </label>
         <label className="flex items-center gap-2 text-[var(--text-primary)]">
           <input
@@ -226,7 +226,7 @@ export const TerminalSettingsTab: React.FC = () => {
             checked={settings.copyOnSelect}
             onChange={(e) => void shellService.updateSettings({ copyOnSelect: e.target.checked })}
           />
-          Automatically copy selected text to clipboard
+          {t('Automatically copy selected text to clipboard')}
         </label>
       </div>
     </div>

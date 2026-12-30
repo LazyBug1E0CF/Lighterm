@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -224,6 +224,7 @@
       font-size: 12px;
       color: #8f96ad;
       max-width: 400px;
+      overflow-wrap: anywhere;
       line-height: 1.5;
     }
 
@@ -477,7 +478,10 @@
     }
 
     .error-banner {
-      padding: 8px 12px;
+      padding: 6px 12px;
+      max-height: 48px;
+      line-height: 16px;
+      overflow-y: auto;
       border-radius: 10px;
       border: 1px solid rgba(244, 63, 94, 0.45);
       background: rgba(244, 63, 94, 0.14);
@@ -508,6 +512,31 @@
 
   <script>
     (function () {
+      // The native installer embeds the selected language pack before loading this page.
+      const messages = /* language pack */ {};
+      function t(key, values = {}) {
+        const message = Object.hasOwn(messages, key) ? messages[key] : key;
+        return message.replace(/\{(\w+)\}/g, (token, name) =>
+          Object.hasOwn(values, name) ? escapeHtml(values[name]) : token
+        );
+      }
+
+      function explainError(detail) {
+        if (!detail) return t('Operation failed');
+        if (detail === t('The installer has no embedded payload.')) return detail;
+        let message = t('Operation failed');
+        if (/^(Cannot modify |Timed out waiting for Lighterm)/.test(detail)) {
+          message = t('Close any Lighterm windows using this installation and try again.');
+        } else if (/CRC32|SFX bundle|archive entry|entry path|decompressing/.test(detail)) {
+          message = t('The installation package is damaged. Download it again.');
+        } else if (/^Failed (creating install directory|creating '|writing '|flushing ')/.test(detail)) {
+          message = t('Could not write to the installation folder. Check permissions and available space.');
+        } else if (detail.startsWith('Failed launching ')) {
+          message = t('Could not launch Lighterm.');
+        }
+        return message + ' — ' + detail;
+      }
+
       const state = {
         mode: 'setup',
         step: 'welcome',
@@ -521,7 +550,7 @@
         requiredMb: 0,
         freeGb: 0,
         progress: 0,
-        statusText: '准备就绪',
+        statusText: t('Ready'),
         errorMessage: null,
         busy: false,
       };
@@ -587,10 +616,10 @@
           <div class="header-bar" data-drag-region="true">
             <span class="brand-tag">LIGHTERM · v${escapeHtml(state.version)}</span>
             <div class="win-controls">
-              <button type="button" class="win-btn" data-action="minimize" title="最小化">
+              <button type="button" class="win-btn" data-action="minimize" title="${t('Minimize')}">
                 <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2 5h6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
               </button>
-              <button type="button" class="win-btn close" data-action="close" title="关闭" ${disableClose}>
+              <button type="button" class="win-btn close" data-action="close" title="${t('Close')}" ${disableClose}>
                 <svg width="10" height="10" viewBox="0 0 10 10"><path d="M2.5 2.5l5 5M7.5 2.5l-5 5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
               </button>
             </div>
@@ -642,17 +671,17 @@
                   <div style="position:relative;">${logoSvg(56)}</div>
                 </div>
                 <div>
-                  <div class="title-md">卸载 Lighterm v${escapeHtml(state.version)}</div>
-                  <div class="subtitle" style="margin-top:4px;">将从 ${escapeHtml(state.installDir)} 移除程序文件与快捷方式</div>
+                  <div class="title-md">${t('Uninstall Lighterm v{version}', { version: state.version })}</div>
+                  <div class="subtitle" style="margin-top:4px;">${t('Remove application files and shortcuts from {path}', { path: state.installDir })}</div>
                 </div>
                 ${state.errorMessage ? `<div class="error-banner">${escapeHtml(state.errorMessage)}</div>` : ''}
                 <button type="button" class="lit-card single-check" data-opt="purgeUserData">
                   ${checkBoxHtml(state.purgeUserData)}
-                  <span>同时清理个人配置与主机数据</span>
+                  <span>${t('Also delete personal settings and host data')}</span>
                 </button>
                 <div class="btn-row">
-                  <button type="button" class="pill-secondary" data-action="close">取消</button>
-                  <button type="button" class="pill-danger" data-action="start-uninstall">确认卸载</button>
+                  <button type="button" class="pill-secondary" data-action="close">${t('Cancel')}</button>
+                  <button type="button" class="pill-danger" data-action="start-uninstall">${t('Confirm uninstall')}</button>
                 </div>
               </div>
             `;
@@ -672,11 +701,11 @@
                 <div style="position:relative;">${logoSvg(56)}</div>
               </div>
               <div>
-                <div class="title-md">Lighterm 已从您的电脑移除</div>
-                <div class="subtitle" style="margin-top:4px;">感谢您的使用，期待再次相遇。</div>
+                <div class="title-md">${t('Lighterm has been removed')}</div>
+                <div class="subtitle" style="margin-top:4px;">${t('Thank you for using Lighterm.')}</div>
               </div>
               <div class="btn-row">
-                <button type="button" class="pill-primary" data-action="finish-uninstall">完成</button>
+                <button type="button" class="pill-primary" data-action="finish-uninstall">${t('Finish')}</button>
               </div>
             </div>
           `;
@@ -693,13 +722,13 @@
                 <div style="position:relative;">${logoSvg(62)}</div>
               </div>
               <div>
-                <div class="title-lg">Lighterm 桌面终端</div>
-                <div class="subtitle" style="margin-top:4px;">极简聚光舞台 · 轻量安全 SSH/SFTP 与多面板停靠工作台</div>
+                <div class="title-lg">${t('Lighterm Desktop Terminal')}</div>
+                <div class="subtitle" style="margin-top:4px;">${t('A lightweight SSH/SFTP workbench with dockable panels')}</div>
               </div>
               ${state.errorMessage ? `<div class="error-banner">${escapeHtml(state.errorMessage)}</div>` : ''}
               <div class="cta-col">
-                <button type="button" class="pill-primary" data-action="start-install">立即安装 Lighterm</button>
-                <button type="button" class="link-btn" data-action="go-options">自定义安装选项与路径</button>
+                <button type="button" class="pill-primary" data-action="start-install">${t('Install Lighterm')}</button>
+                <button type="button" class="link-btn" data-action="go-options">${t('Customize options and location')}</button>
               </div>
             </div>
           `;
@@ -708,22 +737,22 @@
 
         if (state.step === 'options') {
           const items = [
-            { key: 'desktopShortcut', label: '创建桌面快捷方式' },
-            { key: 'startMenuShortcut', label: '创建开始菜单快捷方式' },
-            { key: 'addToPath', label: '添加到系统 PATH' },
-            { key: 'contextMenu', label: '右键菜单“在此处打开”' },
+            { key: 'desktopShortcut', label: t('Create a desktop shortcut') },
+            { key: 'startMenuShortcut', label: t('Create a Start menu shortcut') },
+            { key: 'addToPath', label: t('Add to PATH') },
+            { key: 'contextMenu', label: t('Add “Open Lighterm here”') },
           ];
-          const reqLabel = state.requiredMb > 0 ? `${state.requiredMb.toFixed(1)} MB` : '计算中';
+          const reqLabel = state.requiredMb > 0 ? `${state.requiredMb.toFixed(1)} MB` : t('Calculating…');
           const freeLabel = state.freeGb > 0 ? `${state.freeGb.toFixed(1)} GB` : '--';
 
           contentEl.innerHTML = `
             ${headerHtml()}
             <div class="options-stage">
-              <div class="title-sm">自定义安装配置</div>
+              <div class="title-sm">${t('Installation options')}</div>
               <div style="display:flex;flex-direction:column;gap:10px;margin:auto 0;">
                 <div class="lit-card path-row">
                   <span class="path-text" title="${escapeHtml(state.installDir)}">${escapeHtml(state.installDir)}</span>
-                  <button type="button" class="browse-btn" data-action="browse-dir">浏览目录</button>
+                  <button type="button" class="browse-btn" data-action="browse-dir">${t('Browse')}</button>
                 </div>
                 <div class="options-grid">
                   ${items
@@ -738,14 +767,14 @@
                     .join('')}
                 </div>
                 <div class="disk-row">
-                  <span>预计占用空间: ${reqLabel}</span>
-                  <span>磁盘可用: ${freeLabel}</span>
+                  <span>${t('Space required: {size}', { size: reqLabel })}</span>
+                  <span>${t('Space available: {size}', { size: freeLabel })}</span>
                 </div>
                 ${state.errorMessage ? `<div class="error-banner">${escapeHtml(state.errorMessage)}</div>` : ''}
               </div>
               <div class="btn-row">
-                <button type="button" class="pill-secondary" data-action="go-welcome">返回</button>
-                <button type="button" class="pill-primary" data-action="start-install">开始安装</button>
+                <button type="button" class="pill-secondary" data-action="go-welcome">${t('Back')}</button>
+                <button type="button" class="pill-primary" data-action="start-install">${t('Install')}</button>
               </div>
             </div>
           `;
@@ -766,13 +795,13 @@
               <div style="position:relative;">${logoSvg(56)}</div>
             </div>
             <div>
-              <div class="title-md">已准备好启程</div>
-              <div class="subtitle" style="margin-top:4px;">Lighterm 已安装在 ${escapeHtml(state.installDir)}</div>
+              <div class="title-md">${t('Ready to go')}</div>
+              <div class="subtitle" style="margin-top:4px;">${t('Lighterm is installed in {path}', { path: state.installDir })}</div>
             </div>
             ${state.errorMessage ? `<div class="error-banner">${escapeHtml(state.errorMessage)}</div>` : ''}
             <div class="btn-row" style="padding-top:4px;">
-              <button type="button" class="pill-secondary" data-action="close">关闭</button>
-              <button type="button" class="pill-primary" data-action="launch-app">立即启动 Lighterm</button>
+              <button type="button" class="pill-secondary" data-action="close">${t('Close')}</button>
+              <button type="button" class="pill-primary" data-action="launch-app">${t('Launch Lighterm')}</button>
             </div>
           </div>
         `;
@@ -782,6 +811,7 @@
       window.__INSTALLER__ = {
         init(payload) {
           state.mode = payload.mode || 'setup';
+          document.title = state.mode === 'uninstall' ? t('Uninstall Lighterm') : t('Lighterm Setup');
           state.version = payload.version || '0.1.0';
           state.installDir = payload.installDir || state.installDir;
           state.desktopShortcut = Boolean(payload.desktopShortcut);
@@ -815,7 +845,7 @@
         },
         setError(payload) {
           state.busy = false;
-          state.errorMessage = (payload && payload.message) || '操作失败';
+          state.errorMessage = explainError(payload && payload.message);
           state.step = state.mode === 'uninstall' ? 'confirm' : 'options';
           render();
         },
@@ -862,7 +892,7 @@
           state.busy = true;
           state.step = 'installing';
           state.progress = 0;
-          state.statusText = '正在初始化安装管线...';
+          state.statusText = t('Preparing to install…');
           render();
           sendIpc({
             cmd: 'start_install',
@@ -881,7 +911,7 @@
           state.busy = true;
           state.step = 'uninstalling';
           state.progress = 0;
-          state.statusText = '正在准备卸载...';
+          state.statusText = t('Preparing to uninstall…');
           render();
           sendIpc({
             cmd: 'start_uninstall',

@@ -1,5 +1,6 @@
 import React from 'react';
 import { GripHorizontal, X } from 'lucide-react';
+import { useDisplayNames, useI18n } from '../core/i18n';
 import { useViewportDescriptors } from '../kernel/KernelContext';
 import { layoutService, useLayoutStore } from './layoutStore';
 import type { FloatingViewportItem } from './types';
@@ -19,6 +20,8 @@ const RESIZE_HANDLES: { dir: ResizeDir; className: string }[] = [
 ];
 
 export const FloatingViewportWindow: React.FC<{ item: FloatingViewportItem }> = ({ item }) => {
+  const { t } = useI18n();
+  const { viewportTitle } = useDisplayNames();
   const viewport = useLayoutStore((s) => s.viewports[item.viewportId]);
   const activeViewportId = useLayoutStore((s) => s.activeViewportId);
   const dragState = useLayoutStore((s) => s.dragState);
@@ -90,7 +93,7 @@ export const FloatingViewportWindow: React.FC<{ item: FloatingViewportItem }> = 
   return (
     <div
       role="region"
-      aria-label={`Floating ${viewport.title}`}
+      aria-label={t('Floating {name}', { name: viewportTitle(viewport) })}
       data-floating-viewport={viewport.id}
       data-flip-id={viewport.id}
       onMouseDown={() => layoutService.setActiveViewport(viewport.id)}
@@ -115,7 +118,7 @@ export const FloatingViewportWindow: React.FC<{ item: FloatingViewportItem }> = 
         <div className="flex items-center gap-1.5 min-w-0 text-xs font-medium text-[var(--text-primary)]">
           <GripHorizontal className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" />
           <Icon className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-          <span className="truncate">{viewport.title}</span>
+          <span className="truncate">{viewportTitle(viewport)}</span>
         </div>
 
         <div className="flex items-center gap-0.5 shrink-0">
@@ -123,7 +126,7 @@ export const FloatingViewportWindow: React.FC<{ item: FloatingViewportItem }> = 
           <button
             type="button"
             data-no-drag="true"
-            aria-label={`Close ${viewport.title}`}
+            aria-label={t('Close {name}', { name: viewportTitle(viewport) })}
             onClick={(e) => {
               e.stopPropagation();
               layoutService.closeViewport(viewport.id);

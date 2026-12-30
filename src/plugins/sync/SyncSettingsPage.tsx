@@ -24,6 +24,8 @@ import {
   UserCheck,
   XCircle,
 } from 'lucide-react';
+import type { MessageKey } from '../languages/en';
+import { useI18n } from '../../core/i18n';
 import { hasBackendRuntime } from '../../core/ipc';
 import type { PluginSettingsPageProps } from '../../kernel';
 import {
@@ -35,16 +37,8 @@ import {
   type SyncScopes,
 } from './syncClient';
 
-function formatTimestamp(ms?: number | null): string {
-  if (!ms) return 'Never';
-  try {
-    return new Date(ms).toLocaleString();
-  } catch {
-    return String(ms);
-  }
-}
-
 export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
+  const { t, locale, label, feedback } = useI18n();
   const view = useSyncPluginStore((s) => s.view);
   const loaded = useSyncPluginStore((s) => s.loaded);
   const syncing = useSyncPluginStore((s) => s.syncing);
@@ -65,7 +59,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
 
   const [advancedOpen, setAdvancedOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [localMsg, setLocalMsg] = useState<string | null>(null);
+  const [localMsg, setLocalMsg] = useState<MessageKey | null>(null);
   const [copiedGist, setCopiedGist] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [pollDelayMs, setPollDelayMs] = useState(5000);
@@ -176,9 +170,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
 
     if (key === 'includeHostSecrets' && checked && !effectiveHasPassphrase) {
       setAdvancedOpen(true);
-      setLocalMsg(
-        'Enter an Encryption Passphrase in Optional & Advanced Settings, then click Save Optional Settings.',
-      );
+      setLocalMsg('Enter an Encryption Passphrase in Optional & Advanced Settings, then click Save Optional Settings.');
       return;
     }
 
@@ -295,15 +287,18 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
   const targetLabel =
     draft.mode === 'gist'
       ? draft.gistId.trim()
-        ? `Managed Secret Gist (${draft.gistId.trim().slice(0, 8)}...)`
-        : 'Auto-managed Secret Gist'
-      : `Private Repo: ${draft.repoOwner.trim() || accountLogin || '<owner>'}/${draft.repoName} (${draft.repoBranch})`;
+        ? t('Managed Secret Gist ({id}...)', { id: draft.gistId.trim().slice(0, 8) })
+        : t('Auto-managed Secret Gist')
+      : t('Private Repo: {repo} ({branch})', {
+            repo: `${draft.repoOwner.trim() || accountLogin || t('<owner>')}/${draft.repoName}`,
+            branch: draft.repoBranch,
+          });
   const optionalBadgeLabel =
     draft.mode === 'repo'
-      ? 'Private Repo'
+      ? t('Private Repo')
       : draft.gistId.trim()
-        ? 'Managed Secret Gist'
-        : 'Auto Secret Gist';
+        ? t('Managed Secret Gist')
+        : t('Auto Secret Gist');
 
   return (
     <div className="space-y-4">
@@ -313,7 +308,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
           <div className="min-w-0 space-y-0.5">
             <div className="flex items-center gap-2 flex-wrap">
               <Cloud className="w-3.5 h-3.5 text-[var(--accent)] shrink-0" />
-              <span className="font-semibold text-[var(--text-primary)]">Sync Status</span>
+              <span className="font-semibold text-[var(--text-primary)]">{t('Sync Status')}</span>
               <span
                 className={`px-1.5 py-0.5 rounded text-[10px] font-medium ${
                   syncing
@@ -326,12 +321,12 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                 }`}
               >
                 {syncing
-                  ? 'Syncing...'
+                  ? t('Syncing...')
                   : status.lastStatus === 'error'
-                    ? 'Error'
+                    ? t('Error')
                     : status.lastSyncAt
-                      ? 'Synced'
-                      : 'Not Synced'}
+                      ? t('Synced')
+                      : t('Not Synced')}
               </span>
               {accountLogin && (
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--bg-elevated)] text-[var(--text-muted)]">
@@ -341,7 +336,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
               {status.remoteEncrypted && (
                 <span className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--success)]/15 text-[var(--success)] flex items-center gap-1">
                   <Lock className="w-2.5 h-2.5" />
-                  E2EE
+                  {t('E2EE')}
                 </span>
               )}
             </div>
@@ -349,11 +344,11 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
               {targetLabel}
             </div>
             <div className="text-[11px] text-[var(--text-muted)]">
-              Last Sync: {formatTimestamp(status.lastSyncAt)}
-              {status.lastRemoteDevice ? ` · Device: ${status.lastRemoteDevice}` : ''}
+              {t('Last Sync:')} {status.lastSyncAt ? new Date(status.lastSyncAt).toLocaleString(locale) : t('Never')}
+              {status.lastRemoteDevice ? ' · ' + t('Device: {name}', { name: status.lastRemoteDevice }) : ''}
             </div>
             {status.lastMessage && (
-              <div className="text-[11px] text-[var(--text-primary)]">{status.lastMessage}</div>
+              <div className="text-[11px] text-[var(--text-primary)]">{feedback(status.lastMessage)}</div>
             )}
           </div>
 
@@ -369,27 +364,27 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
               ) : (
                 <RefreshCw className="w-3.5 h-3.5" />
               )}
-              Sync Now
+              {t('Sync Now')}
             </button>
             <button
               type="button"
               disabled={syncing || saving || !view.isAuthenticated}
               onClick={() => void handleSyncAction('push')}
-              title="Overwrite remote GitHub backup with local configuration"
+              title={t('Overwrite remote GitHub backup with local configuration')}
               className="h-7 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent)] disabled:opacity-40 flex items-center gap-1"
             >
               <Upload className="w-3 h-3" />
-              Push
+              {t('Push')}
             </button>
             <button
               type="button"
               disabled={syncing || saving || !view.isAuthenticated}
               onClick={() => void handleSyncAction('pull')}
-              title="Overwrite local configuration from remote GitHub backup"
+              title={t('Overwrite local configuration from remote GitHub backup')}
               className="h-7 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent)] disabled:opacity-40 flex items-center gap-1"
             >
               <Download className="w-3 h-3" />
-              Pull
+              {t('Pull')}
             </button>
           </div>
         </div>
@@ -397,14 +392,14 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
         {(storeError || status.lastError) && (
           <div className="p-2 rounded border border-[var(--danger)]/40 bg-[var(--danger)]/10 text-[var(--danger)] flex items-center gap-2 text-[11px]">
             <XCircle className="w-3.5 h-3.5 shrink-0" />
-            <span className="flex-1 break-words">{storeError ?? status.lastError}</span>
+            <span className="flex-1 break-words">{feedback(storeError ?? status.lastError)}</span>
           </div>
         )}
 
         {localMsg && !storeError && (
           <div className="p-2 rounded border border-[var(--success)]/40 bg-[var(--success)]/10 text-[var(--success)] flex items-center gap-2 text-[11px]">
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-            <span>{localMsg}</span>
+            <span>{t(localMsg)}</span>
           </div>
         )}
       </div>
@@ -414,7 +409,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
             <UserCheck className="w-3.5 h-3.5 text-[var(--accent)]" />
-            <span>GitHub Account (OAuth)</span>
+            <span>{t('GitHub Account (OAuth)')}</span>
           </div>
           {view.isAuthenticated && (
             <div className="flex items-center gap-1.5 flex-wrap">
@@ -437,10 +432,10 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
           >
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="text-[11px] text-[var(--text-primary)] font-medium">
-                Enter this one-time code on GitHub to authorize Lighterm:
+                {t('Enter this one-time code on GitHub to authorize Lighterm:')}
               </span>
               <span className="text-[10px] font-mono text-[var(--text-muted)]">
-                Scopes: {oauthFlow.scopes.join(', ')}
+                {t('Scopes:')} {oauthFlow.scopes.join(', ')}
               </span>
             </div>
 
@@ -462,7 +457,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                 ) : (
                   <Copy className="w-3.5 h-3.5" />
                 )}
-                <span>{copiedCode ? 'Copied' : 'Copy Code'}</span>
+                <span>{copiedCode ? t('Copied') : t('Copy Code')}</span>
               </button>
 
               <button
@@ -471,7 +466,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                 className="h-8 px-3 rounded-md bg-[var(--accent)] text-[#0f111a] font-medium hover:opacity-90 flex items-center gap-1.5"
               >
                 <ExternalLink className="w-3.5 h-3.5" />
-                <span>Open GitHub Authorization Page</span>
+                <span>{t('Open GitHub Authorization Page')}</span>
               </button>
             </div>
 
@@ -482,7 +477,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
             <div className="flex items-center justify-between gap-2 pt-1 flex-wrap">
               <div className="flex items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
                 {oauthPolling && <Loader2 className="w-3.5 h-3.5 animate-spin text-[var(--accent)]" />}
-                <span>{oauthStatusMessage ?? 'Waiting for GitHub authorization...'}</span>
+                <span>{feedback(oauthStatusMessage) || t('Waiting for GitHub authorization...')}</span>
               </div>
 
               <div className="flex items-center gap-2">
@@ -495,7 +490,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                     }}
                     className="h-7 px-2.5 rounded-md border border-[var(--success)]/40 bg-[var(--success)]/15 text-[var(--success)] hover:bg-[var(--success)]/25"
                   >
-                    Complete Preview Authorization
+                    {t('Complete Preview Authorization')}
                   </button>
                 )}
                 <button
@@ -503,7 +498,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                   onClick={() => void syncClient.cancelOAuth(oauthFlow.flowId)}
                   className="h-7 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
-                  Cancel
+                  {t('Cancel')}
                 </button>
               </div>
             </div>
@@ -512,7 +507,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <div className="text-[11px] text-[var(--text-primary)]">
-                Signed in as <strong className="font-mono">@{accountLogin}</strong>
+                {t('Signed in as')} <strong className="font-mono">@{accountLogin}</strong>
                 {view.account?.name ? ` (${view.account.name})` : ''}
               </div>
               <div className="flex items-center gap-1.5 flex-wrap">
@@ -523,7 +518,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                   className="h-7 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent)] disabled:opacity-40 flex items-center gap-1"
                 >
                   {testing && <Loader2 className="w-3 h-3 animate-spin" />}
-                  Verify Connection
+                  {t('Verify Connection')}
                 </button>
                 <button
                   type="button"
@@ -532,7 +527,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                   className="h-7 px-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent)] disabled:opacity-40 flex items-center gap-1"
                 >
                   <LogIn className="w-3 h-3" />
-                  Re-authorize
+                  {t('Re-authorize')}
                 </button>
                 <button
                   type="button"
@@ -540,7 +535,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                   className="h-7 px-2.5 rounded-md border border-[var(--danger)]/40 text-[var(--danger)] hover:bg-[var(--danger)]/15 flex items-center gap-1"
                 >
                   <LogOut className="w-3 h-3" />
-                  Sign Out
+                  {t('Sign Out')}
                 </button>
               </div>
             </div>
@@ -548,15 +543,14 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
             {missingRepoScope && (
               <div className="p-2 rounded border border-[var(--warning)]/40 bg-[var(--warning)]/10 text-[var(--warning)] flex items-center justify-between gap-2 text-[11px]">
                 <span>
-                  Current authorization only includes <code>gist</code> scope. Private Repository
-                  sync requires re-authorizing with <code>repo</code> access.
+                  {t('Current authorization only includes gist scope. Private Repository sync requires re-authorizing with repo access.')}
                 </span>
                 <button
                   type="button"
                   onClick={() => void handleStartOAuth()}
                   className="h-6 px-2 rounded border border-[var(--warning)]/50 font-medium shrink-0 hover:bg-[var(--warning)]/20"
                 >
-                  Authorize Repo Access
+                  {t('Authorize Repo Access')}
                 </button>
               </div>
             )}
@@ -564,8 +558,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
         ) : (
           <div className="space-y-2">
             <p className="text-[11px] text-[var(--text-muted)]">
-              Authorize Lighterm with your GitHub account via OAuth. Sync automatically uses a
-              managed Secret Gist in your account — zero manual configuration needed.
+              {t('Authorize Lighterm with your GitHub account via OAuth. Sync automatically uses a managed Secret Gist in your account — zero manual configuration needed.')}
             </p>
             <div className="flex items-center gap-2 flex-wrap">
               <button
@@ -579,12 +572,11 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                 ) : (
                   <LogIn className="w-3.5 h-3.5" />
                 )}
-                Sign in with GitHub
+                {t('Sign in with GitHub')}
               </button>
               {!effectiveOAuthReady && (
                 <span className="text-[11px] text-[var(--warning)]">
-                  Configure a GitHub OAuth Client ID in Optional &amp; Advanced Settings (or{' '}
-                  <code>LIGHTERM_GITHUB_CLIENT_ID</code>) to authorize.
+                  {t('Configure a GitHub OAuth Client ID in Optional & Advanced Settings (or LIGHTERM_GITHUB_CLIENT_ID) to authorize.')}
                 </span>
               )}
             </div>
@@ -608,14 +600,14 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
             ) : (
               <XCircle className="w-4 h-4 shrink-0" />
             )}
-            <span className="flex-1">{lastTestResult.message}</span>
+            <span className="flex-1">{feedback(lastTestResult.message)}</span>
           </div>
         )}
       </div>
 
       {/* Sync Scopes */}
       <div className="space-y-2">
-        <span className="font-semibold text-[var(--text-primary)] block">What to Sync</span>
+        <span className="font-semibold text-[var(--text-primary)] block">{t('What to Sync')}</span>
         <div className="grid grid-cols-2 gap-2">
           {(
             [
@@ -635,7 +627,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                 checked={draft.scopes[key]}
                 onChange={(e) => void handleScopeToggle(key, e.target.checked)}
               />
-              <span>{label}</span>
+              <span>{t(label)}</span>
             </label>
           ))}
         </div>
@@ -649,15 +641,14 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
           />
           <span>
             <span className="font-medium block">
-              Include SSH passwords, private keys &amp; passphrases
+              {t('Include SSH passwords, private keys & passphrases')}
             </span>
             <span className="text-[11px] text-[var(--text-muted)] block">
-              Requires an Encryption Passphrase (configured under Optional &amp; Advanced Settings).
-              When unchecked, host connection metadata syncs without sensitive credentials.
+              {t('Requires an Encryption Passphrase (configured under Optional & Advanced Settings). When unchecked, host connection metadata syncs without sensitive credentials.')}
             </span>
             {draft.scopes.includeHostSecrets && !effectiveHasPassphrase && (
               <span className="text-[11px] text-[var(--warning)] block mt-0.5">
-                Please set an Encryption Passphrase below before saving or syncing host secrets.
+                {t('Please set an Encryption Passphrase below before saving or syncing host secrets.')}
               </span>
             )}
           </span>
@@ -666,14 +657,14 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
 
       {/* Automation */}
       <div className="space-y-2">
-        <span className="font-semibold text-[var(--text-primary)] block">Automation</span>
+        <span className="font-semibold text-[var(--text-primary)] block">{t('Automation')}</span>
         <label className="flex items-center gap-2 text-[var(--text-primary)] cursor-pointer">
           <input
             type="checkbox"
             checked={draft.autoSyncOnStartup}
             onChange={(e) => void handleAutomationToggle('autoSyncOnStartup', e.target.checked)}
           />
-          <span>Automatically sync on application startup</span>
+          <span>{t('Automatically sync on application startup')}</span>
         </label>
         <label className="flex items-center gap-2 text-[var(--text-primary)] cursor-pointer">
           <input
@@ -681,7 +672,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
             checked={draft.autoSyncOnChange}
             onChange={(e) => void handleAutomationToggle('autoSyncOnChange', e.target.checked)}
           />
-          <span>Automatically sync after local hosts, workspaces, snippets, or settings change</span>
+          <span>{t('Automatically sync after local hosts, workspaces, snippets, or settings change')}</span>
         </label>
       </div>
 
@@ -694,14 +685,14 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
           className="w-full px-3 py-2.5 flex items-center justify-between gap-2 text-left text-[var(--text-primary)] hover:bg-[var(--bg-elevated)]/50"
         >
           <span className="flex items-center gap-2 flex-wrap min-w-0">
-            <span className="font-semibold">Optional &amp; Advanced Settings</span>
+            <span className="font-semibold">{t('Optional & Advanced Settings')}</span>
             <span className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--bg-elevated)] text-[var(--text-muted)]">
               {optionalBadgeLabel}
             </span>
             {view.hasPassphrase && (
               <span className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--success)]/15 text-[var(--success)] flex items-center gap-1">
                 <Lock className="w-2.5 h-2.5" />
-                Encrypted
+                {t('Encrypted')}
               </span>
             )}
           </span>
@@ -719,13 +710,13 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
                   <KeyRound className="w-3.5 h-3.5 text-[var(--accent)]" />
-                  <span>End-to-End Encryption (Optional / Required for SSH Secrets)</span>
+                  <span>{t('End-to-End Encryption (Optional / Required for SSH Secrets)')}</span>
                 </div>
                 {view.hasPassphrase && !clearPassphraseRequested && (
                   <div className="flex items-center gap-2 text-[11px]">
                     <span className="text-[var(--success)] flex items-center gap-1">
                       <ShieldCheck className="w-3 h-3" />
-                      AES-256-GCM Active
+                      {t('AES-256-GCM Active')}
                     </span>
                     <button
                       type="button"
@@ -735,7 +726,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                       }}
                       className="text-[var(--text-muted)] hover:text-[var(--danger)]"
                     >
-                      Clear Passphrase
+                      {t('Clear Passphrase')}
                     </button>
                   </div>
                 )}
@@ -744,7 +735,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                 <input
                   id="sync-encryption-passphrase"
                   type={showPassphrase ? 'text' : 'password'}
-                  aria-label="Encryption Passphrase"
+                  aria-label={t('Encryption Passphrase')}
                   value={passphraseInput}
                   onChange={(e) => {
                     setPassphraseInput(e.target.value);
@@ -752,14 +743,14 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                   }}
                   placeholder={
                     view.hasPassphrase && !clearPassphraseRequested
-                      ? 'Passphrase saved locally (enter new one to change)...'
-                      : 'Enter shared passphrase used across your devices...'
+                      ? t('Passphrase saved locally (enter new one to change)...')
+                      : t('Enter shared passphrase used across your devices...')
                   }
                   className="w-full h-8 pl-2.5 pr-8 rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                 />
                 <button
                   type="button"
-                  aria-label={showPassphrase ? 'Hide Passphrase' : 'Show Passphrase'}
+                  aria-label={showPassphrase ? t('Hide Passphrase') : t('Show Passphrase')}
                   onClick={() => setShowPassphrase((v) => !v)}
                   className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
@@ -771,8 +762,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                 </button>
               </div>
               <p className="text-[11px] text-[var(--text-muted)]">
-                Stored only locally in restricted device credentials. Remote sync payloads are
-                encrypted with PBKDF2-SHA256 + AES-256-GCM before leaving this computer.
+                {t('Stored only locally in restricted device credentials. Remote sync payloads are encrypted with PBKDF2-SHA256 + AES-256-GCM before leaving this computer.')}
               </p>
             </div>
 
@@ -780,7 +770,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
             <div className="space-y-3">
               <div>
                 <span className="font-semibold text-[var(--text-primary)] block mb-1.5">
-                  Storage Target
+                  {t('Storage Target')}
                 </span>
                 <div className="grid grid-cols-2 gap-1 p-1 rounded-lg bg-[var(--bg-app)] border border-[var(--border-subtle)]">
                   <button
@@ -793,7 +783,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                     }`}
                   >
                     <Cloud className="w-3.5 h-3.5" />
-                    Secret Gist (Auto-managed)
+                    {t('Secret Gist (Auto-managed)')}
                   </button>
                   <button
                     type="button"
@@ -805,7 +795,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                     }`}
                   >
                     <FolderGit2 className="w-3.5 h-3.5" />
-                    Private Repository
+                    {t('Private Repository')}
                   </button>
                 </div>
               </div>
@@ -817,7 +807,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                       htmlFor="sync-gist-id"
                       className="font-semibold text-[var(--text-primary)] block mb-1"
                     >
-                      Gist ID (optional override)
+                      {t('Gist ID (optional override)')}
                     </label>
                     <div className="flex gap-1.5">
                       <input
@@ -825,15 +815,15 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                         type="text"
                         value={draft.gistId}
                         onChange={(e) => setDraft((d) => ({ ...d, gistId: e.target.value }))}
-                        placeholder="Auto-managed by Lighterm"
+                        placeholder={t('Auto-managed by Lighterm')}
                         className="flex-1 h-8 px-2.5 rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-mono outline-none focus:border-[var(--accent)]"
                       />
                       {draft.gistId.trim() && (
                         <button
                           type="button"
                           onClick={() => void handleCopyGistId()}
-                          title="Copy Gist ID"
-                          aria-label="Copy Gist ID"
+                          title={t('Copy Gist ID')}
+                          aria-label={t('Copy Gist ID')}
                           className="h-8 px-2 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                         >
                           {copiedGist ? (
@@ -854,7 +844,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                         ) : (
                           <Search className="w-3.5 h-3.5" />
                         )}
-                        Detect Gists
+                        {t('Detect Gists')}
                       </button>
                     </div>
                   </div>
@@ -864,7 +854,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                       htmlFor="sync-gist-file"
                       className="font-semibold text-[var(--text-primary)] block mb-1"
                     >
-                      Gist File Name
+                      {t('Gist File Name')}
                     </label>
                     <input
                       id="sync-gist-file"
@@ -879,7 +869,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                   {discoveredGists.length > 0 && (
                     <div className="col-span-12 p-2.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-app)]/60 space-y-1.5">
                       <div className="text-[11px] font-semibold text-[var(--text-primary)]">
-                        Detected Lighterm Gists (click to select):
+                        {t('Detected Lighterm Gists (click to select):')}
                       </div>
                       <div className="space-y-1">
                         {discoveredGists.map((g) => (
@@ -903,7 +893,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                               {g.id} · {g.fileName}
                             </span>
                             <span className="text-[10px] shrink-0">
-                              {g.public ? 'Public' : 'Secret'}
+                              {g.public ? t('Public') : t('Secret')}
                             </span>
                           </button>
                         ))}
@@ -916,24 +906,24 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                   <div className="grid grid-cols-2 gap-3">
                     <label className="block">
                       <span className="font-semibold text-[var(--text-primary)] block mb-1">
-                        Repository Owner (optional)
+                        {t('Repository Owner (optional)')}
                       </span>
                       <input
                         type="text"
-                        aria-label="Repository Owner"
+                        aria-label={t('Repository Owner')}
                         value={draft.repoOwner}
                         onChange={(e) => setDraft((d) => ({ ...d, repoOwner: e.target.value }))}
-                        placeholder="Auto-detect from GitHub account"
+                        placeholder={t('Auto-detect from GitHub account')}
                         className="w-full h-8 px-2.5 rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-mono outline-none focus:border-[var(--accent)]"
                       />
                     </label>
                     <label className="block">
                       <span className="font-semibold text-[var(--text-primary)] block mb-1">
-                        Repository Name
+                        {t('Repository Name')}
                       </span>
                       <input
                         type="text"
-                        aria-label="Repository Name"
+                        aria-label={t('Repository Name')}
                         value={draft.repoName}
                         onChange={(e) => setDraft((d) => ({ ...d, repoName: e.target.value }))}
                         placeholder="lighterm-sync"
@@ -944,11 +934,11 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                   <div className="grid grid-cols-2 gap-3">
                     <label className="block">
                       <span className="font-semibold text-[var(--text-primary)] block mb-1">
-                        Branch
+                        {t('Branch')}
                       </span>
                       <input
                         type="text"
-                        aria-label="Repository Branch"
+                        aria-label={t('Repository Branch')}
                         value={draft.repoBranch}
                         onChange={(e) => setDraft((d) => ({ ...d, repoBranch: e.target.value }))}
                         placeholder="main"
@@ -957,11 +947,11 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                     </label>
                     <label className="block">
                       <span className="font-semibold text-[var(--text-primary)] block mb-1">
-                        File Path
+                        {t('File Path')}
                       </span>
                       <input
                         type="text"
-                        aria-label="Repository File Path"
+                        aria-label={t('Repository File Path')}
                         value={draft.repoFilePath}
                         onChange={(e) => setDraft((d) => ({ ...d, repoFilePath: e.target.value }))}
                         placeholder="lighterm-sync.json"
@@ -977,7 +967,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                         setDraft((d) => ({ ...d, autoCreateTarget: e.target.checked }))
                       }
                     />
-                    <span>Auto-create private repository if it does not exist</span>
+                    <span>{t('Auto-create private repository if it does not exist')}</span>
                   </label>
                 </div>
               )}
@@ -990,10 +980,10 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                   htmlFor="sync-oauth-client-id"
                   className="font-semibold text-[var(--text-primary)]"
                 >
-                  OAuth App Client ID (optional override)
+                  {t('OAuth App Client ID (optional override)')}
                 </label>
                 <span className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-[var(--bg-elevated)] text-[var(--text-muted)]">
-                  Source: {view.oauthClientIdSource}
+                  {t('Source:')} {label(view.oauthClientIdSource)}
                 </span>
               </div>
               <input
@@ -1001,24 +991,22 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                 type="text"
                 value={draft.oauthClientId}
                 onChange={(e) => setDraft((d) => ({ ...d, oauthClientId: e.target.value }))}
-                placeholder="Leave empty to use built-in Lighterm OAuth App"
+                placeholder={t('Leave empty to use built-in Lighterm OAuth App')}
                 className="w-full h-8 px-2.5 rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] font-mono outline-none focus:border-[var(--accent)]"
               />
               <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                Lighterm includes a built-in GitHub OAuth Client ID out of the box. Only set an
-                override here (or via <code>LIGHTERM_GITHUB_CLIENT_ID</code>) if you want to use a
-                custom OAuth App or GitHub Enterprise Server.
+                {t('Lighterm includes a built-in GitHub OAuth Client ID out of the box. Only set an override here (or via LIGHTERM_GITHUB_CLIENT_ID) if you want to use a custom OAuth App or GitHub Enterprise Server.')}
               </p>
             </div>
 
             <div className="grid grid-cols-2 gap-3">
               <label className="block">
                 <span className="font-semibold text-[var(--text-primary)] block mb-1">
-                  GitHub OAuth Base URL
+                  {t('GitHub OAuth Base URL')}
                 </span>
                 <input
                   type="text"
-                  aria-label="GitHub OAuth Base URL"
+                  aria-label={t('GitHub OAuth Base URL')}
                   value={draft.oauthBaseUrl}
                   onChange={(e) => setDraft((d) => ({ ...d, oauthBaseUrl: e.target.value }))}
                   placeholder="https://github.com"
@@ -1028,11 +1016,11 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
 
               <label className="block">
                 <span className="font-semibold text-[var(--text-primary)] block mb-1">
-                  GitHub API Base URL
+                  {t('GitHub API Base URL')}
                 </span>
                 <input
                   type="text"
-                  aria-label="GitHub API Base URL"
+                  aria-label={t('GitHub API Base URL')}
                   value={draft.apiBaseUrl}
                   onChange={(e) => setDraft((d) => ({ ...d, apiBaseUrl: e.target.value }))}
                   placeholder="https://api.github.com"
@@ -1044,24 +1032,24 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
             <div className="grid grid-cols-2 gap-3">
               <label className="block">
                 <span className="font-semibold text-[var(--text-primary)] block mb-1">
-                  Device Name
+                  {t('Device Name')}
                 </span>
                 <input
                   type="text"
-                  aria-label="Device Name"
+                  aria-label={t('Device Name')}
                   value={draft.deviceName}
                   onChange={(e) => setDraft((d) => ({ ...d, deviceName: e.target.value }))}
-                  placeholder="My Laptop"
+                  placeholder={t('My Laptop')}
                   className="w-full h-8 px-2.5 rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                 />
               </label>
 
               <label className="block">
                 <span className="font-semibold text-[var(--text-primary)] block mb-1">
-                  Conflict Resolution
+                  {t('Conflict Resolution')}
                 </span>
                 <select
-                  aria-label="Conflict Resolution"
+                  aria-label={t('Conflict Resolution')}
                   value={draft.conflictResolution}
                   onChange={(e) =>
                     setDraft((d) => ({
@@ -1071,9 +1059,9 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                   }
                   className="w-full h-8 px-2 rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]"
                 >
-                  <option value="newest">Newest Wins (updatedAt)</option>
-                  <option value="local">Prefer Local on Conflict</option>
-                  <option value="remote">Prefer Remote on Conflict</option>
+                  <option value="newest">{t('Newest Wins (updatedAt)')}</option>
+                  <option value="local">{t('Prefer Local on Conflict')}</option>
+                  <option value="remote">{t('Prefer Remote on Conflict')}</option>
                 </select>
               </label>
             </div>
@@ -1086,7 +1074,7 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                 className="h-8 px-3 rounded-md bg-[var(--accent)] text-[#0f111a] font-medium hover:opacity-90 disabled:opacity-40 flex items-center gap-1.5"
               >
                 {saving && <Loader2 className="w-3 h-3 animate-spin" />}
-                Save Optional Settings
+                {t('Save Optional Settings')}
               </button>
 
               <div className="flex items-center gap-2">
@@ -1096,14 +1084,14 @@ export const SyncSettingsPage: React.FC<PluginSettingsPageProps> = () => {
                   className="h-8 px-2.5 rounded-md border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--accent)] flex items-center gap-1"
                 >
                   <RotateCcw className="w-3 h-3" />
-                  Reset Sync State
+                  {t('Reset Sync State')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setDraft(createDefaultSyncConfig())}
                   className="h-8 px-2.5 rounded-md border border-[var(--border-subtle)] text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:border-[var(--accent)]"
                 >
-                  Restore Defaults
+                  {t('Restore Defaults')}
                 </button>
               </div>
             </div>

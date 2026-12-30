@@ -154,8 +154,8 @@ export const terminalPlugin = definePlugin({
         <button
           type="button"
           onClick={() => void service.splitActive('horizontal')}
-          title="Split Horizontally (Ctrl+Shift+D)"
-          aria-label="Split Horizontally"
+          title={ctx.t('Split Horizontally (Ctrl+Shift+D)')}
+          aria-label={ctx.t('Split Horizontally')}
           className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors"
         >
           <Columns2 className="w-4 h-4" />
@@ -171,8 +171,8 @@ export const terminalPlugin = definePlugin({
         <button
           type="button"
           onClick={() => void service.splitActive('vertical')}
-          title="Split Vertically (Ctrl+Shift+E)"
-          aria-label="Split Vertically"
+          title={ctx.t('Split Vertically (Ctrl+Shift+E)')}
+          aria-label={ctx.t('Split Vertically')}
           className="h-7 w-7 rounded-md flex items-center justify-center text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] transition-colors"
         >
           <Rows2 className="w-4 h-4" />
@@ -189,11 +189,11 @@ export const terminalPlugin = definePlugin({
           <button
             type="button"
             onClick={() => void service.splitActive('horizontal', context.host)}
-            title="Open in Split Pane"
+            title={ctx.t('Open in Split Pane')}
             className="px-1.5 py-0.5 rounded text-[10px] bg-[var(--bg-app)] text-[var(--text-muted)] hover:text-[var(--text-primary)] flex items-center gap-1"
           >
             <Columns2 className="w-2.5 h-2.5" />
-            Split
+            {ctx.t('Split')}
           </button>
         ) : null,
     });

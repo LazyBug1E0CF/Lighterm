@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Bookmark, Layers, Pencil, Play, Plus, Search, Server, Trash2 } from 'lucide-react';
+import { useI18n } from '../../core/i18n';
 import { shellService, useShellStore } from '../../core/shellService';
 import { workspaceManager } from '../../core/workspaceManager';
 import { useSlotItems } from '../../kernel/KernelContext';
@@ -8,6 +9,7 @@ import { useLayoutStore } from '../../layout/layoutStore';
 import type { HostConfig } from '../../types';
 
 export const HostsViewport: React.FC<ViewportComponentProps> = () => {
+  const { t, label } = useI18n();
   const hosts = useShellStore((s) => s.hosts);
   const savedWorkspaces = useShellStore((s) => s.savedWorkspaces);
   const workspaces = useLayoutStore((s) => s.workspaces);
@@ -56,7 +58,8 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
             h.name.toLowerCase().includes(q) ||
             h.host.toLowerCase().includes(q) ||
             h.username.toLowerCase().includes(q) ||
-            h.group.toLowerCase().includes(q),
+            h.group.toLowerCase().includes(q) ||
+            ((!h.group || h.group === 'Default') && t('Default').toLowerCase().includes(q)),
         )
       : hosts;
 
@@ -68,7 +71,7 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
       groups.set(groupName, list);
     }
     return Array.from(groups.entries()).sort(([a], [b]) => a.localeCompare(b));
-  }, [hosts, query]);
+  }, [hosts, query, t]);
 
   return (
     <div className="h-full flex flex-col">
@@ -79,19 +82,19 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter hosts & workspaces..."
+            placeholder={t('Filter hosts & workspaces...')}
             className="w-full h-7 pl-7 pr-2 text-xs rounded-md bg-[var(--bg-app)] border border-[var(--border-subtle)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:border-[var(--accent)] outline-none"
           />
         </div>
         <button
           type="button"
           onClick={() => shellService.openHostModal(null)}
-          title="Add SSH Host (Ctrl+Shift+N)"
-          aria-label="New SSH Host"
+          title={t('Add SSH Host (Ctrl+Shift+N)')}
+          aria-label={t('New SSH Host')}
           className="h-7 px-2 rounded-md text-xs font-medium flex items-center gap-1 bg-[var(--accent)] text-[#0f111a] hover:opacity-90 shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
-          <span>Add</span>
+          <span>{t('Add')}</span>
         </button>
       </div>
 
@@ -99,25 +102,25 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
         <div>
           <div className="px-1.5 mb-1.5 flex items-center justify-between gap-1">
             <span className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-              Saved Workspaces ({filteredSavedWorkspaces.length})
+              {t('Saved Workspaces ({count})', { count: filteredSavedWorkspaces.length })}
             </span>
             <button
               type="button"
               onClick={() => void workspaceManager.saveWorkspace(activeWorkspaceId)}
-              aria-label="Save Current Workspace"
-              title="Save current workspace & terminal layout"
+              aria-label={t('Save Current Workspace')}
+              title={t('Save current workspace & terminal layout')}
               className="h-5 px-1.5 rounded text-[10px] font-medium flex items-center gap-1 text-[var(--accent)] hover:bg-[var(--accent)]/15 shrink-0"
             >
               <Bookmark className="w-2.5 h-2.5" />
-              <span>Save Current</span>
+              <span>{t('Save Current')}</span>
             </button>
           </div>
 
           {filteredSavedWorkspaces.length === 0 ? (
             <div className="px-2 py-2 rounded-md border border-dashed border-[var(--border-subtle)] text-[11px] text-[var(--text-muted)]">
               {savedWorkspaces.length === 0
-                ? 'No saved workspaces yet.'
-                : 'No saved workspaces match your filter.'}
+                ? t('No saved workspaces yet.')
+                : t('No saved workspaces match your filter.')}
             </div>
           ) : (
             <div className="space-y-1">
@@ -142,7 +145,7 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
                           <input
                             type="text"
                             autoFocus
-                            aria-label="Rename Saved Workspace"
+                            aria-label={t('Rename Saved Workspace')}
                             value={editingSavedName}
                             onChange={(e) => setEditingSavedName(e.target.value)}
                             onClick={(e) => e.stopPropagation()}
@@ -164,7 +167,7 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
                         )}
                         {isOpen && !isEditing && (
                           <span className="px-1 py-0 rounded text-[9px] font-medium bg-[var(--accent)]/15 text-[var(--accent)] shrink-0">
-                            Open
+                            {t('Open')}
                           </span>
                         )}
                       </div>
@@ -177,8 +180,8 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
                               e.stopPropagation();
                               void workspaceManager.openSavedWorkspace(ws.id);
                             }}
-                            title="Open Saved Workspace"
-                            aria-label={`Open Workspace ${ws.name}`}
+                            title={t('Open Saved Workspace')}
+                            aria-label={t('Open Workspace {name}', { name: ws.name })}
                             className="p-1 rounded text-[var(--accent)] hover:bg-[var(--accent)]/15 opacity-80 group-hover:opacity-100"
                           >
                             <Play className="w-3 h-3" />
@@ -190,8 +193,8 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
                               setEditingSavedId(ws.id);
                               setEditingSavedName(ws.name);
                             }}
-                            title="Rename Saved Workspace"
-                            aria-label={`Rename Saved Workspace ${ws.name}`}
+                            title={t('Rename Saved Workspace')}
+                            aria-label={t('Rename Saved Workspace {name}', { name: ws.name })}
                             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-app)]"
                           >
                             <Pencil className="w-3 h-3" />
@@ -202,8 +205,8 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
                               e.stopPropagation();
                               void workspaceManager.deleteSavedWorkspace(ws.id);
                             }}
-                            title="Delete Saved Workspace"
-                            aria-label={`Delete Workspace ${ws.name}`}
+                            title={t('Delete Saved Workspace')}
+                            aria-label={t('Delete Workspace {name}', { name: ws.name })}
                             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--bg-app)]"
                           >
                             <Trash2 className="w-3 h-3" />
@@ -213,7 +216,7 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
                     </div>
 
                     <div className="mt-0.5 pl-5 text-[11px] text-[var(--text-muted)] truncate font-mono">
-                      {count} {count === 1 ? 'terminal' : 'terminals'} · {presetLabel}
+                      {t(count === 1 ? '{count} terminal · {layout}' : '{count} terminals · {layout}', { count, layout: label(presetLabel) })}
                     </div>
                   </div>
                 );
@@ -227,7 +230,7 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
             <div className="text-center py-6 px-3">
               <Server className="w-7 h-7 mx-auto mb-2 text-[var(--text-muted)] opacity-50" />
               <p className="text-xs text-[var(--text-muted)] mb-2.5">
-                {hosts.length === 0 ? 'No saved SSH hosts yet.' : 'No hosts match your filter.'}
+                {hosts.length === 0 ? t('No saved SSH hosts yet.') : t('No hosts match your filter.')}
               </p>
               {hosts.length === 0 && (
                 <button
@@ -235,7 +238,7 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
                   onClick={() => shellService.openHostModal(null)}
                   className="px-3 py-1.5 rounded-md text-xs font-medium bg-[var(--bg-elevated)] text-[var(--accent)] border border-[var(--accent)]/40 hover:bg-[var(--accent)]/15"
                 >
-                  Create First Host
+                  {t('Create First Host')}
                 </button>
               )}
             </div>
@@ -244,7 +247,7 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
               {groupedHosts.map(([groupName, groupItems]) => (
                 <div key={groupName}>
                   <div className="px-1.5 mb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
-                    {groupName} ({groupItems.length})
+                    {groupName === 'Default' ? t('Default') : groupName} ({groupItems.length})
                   </div>
                   <div className="space-y-1">
                     {groupItems.map((host) => (
@@ -273,8 +276,8 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
                                 hostConfig: host,
                               })
                             }
-                            title="Connect in New Terminal"
-                            aria-label={`Connect ${host.name}`}
+                            title={t('Connect in New Terminal')}
+                            aria-label={t('Connect {name}', { name: host.name })}
                             className="p-1 rounded text-[var(--accent)] hover:bg-[var(--accent)]/15 opacity-80 group-hover:opacity-100"
                           >
                             <Play className="w-3 h-3" />
@@ -292,8 +295,8 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
                           <button
                             type="button"
                             onClick={() => shellService.openHostModal(host)}
-                            title="Edit Host"
-                            aria-label={`Edit ${host.name}`}
+                            title={t('Edit Host')}
+                            aria-label={t('Edit {name}', { name: host.name })}
                             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-app)]"
                           >
                             <Pencil className="w-3 h-3" />
@@ -301,8 +304,8 @@ export const HostsViewport: React.FC<ViewportComponentProps> = () => {
                           <button
                             type="button"
                             onClick={() => void shellService.deleteHost(host.id)}
-                            title="Delete Host"
-                            aria-label={`Delete ${host.name}`}
+                            title={t('Delete Host')}
+                            aria-label={t('Delete {name}', { name: host.name })}
                             className="p-1 rounded text-[var(--text-muted)] hover:text-[var(--danger)] hover:bg-[var(--bg-app)]"
                           >
                             <Trash2 className="w-3 h-3" />

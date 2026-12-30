@@ -1,5 +1,6 @@
 import React from 'react';
 import { Columns2, Layers, LayoutGrid, Plus, Rows2 } from 'lucide-react';
+import { useI18n } from '../core/i18n';
 import { shellService } from '../core/shellService';
 import { layoutService, useLayoutStore } from './layoutStore';
 import type { QuickShellLayoutPreset } from './types';
@@ -44,6 +45,7 @@ const PRESET_OPTIONS: PresetOption[] = [
 ];
 
 export const NewShellButton: React.FC = () => {
+  const { t } = useI18n();
   return (
     <button
       type="button"
@@ -52,23 +54,24 @@ export const NewShellButton: React.FC = () => {
         e.stopPropagation();
         shellService.setHostPaletteOpen(true);
       }}
-      title="Open Host Palette"
-      aria-label="Open Host Palette"
+      title={t('Open Host Palette')}
+      aria-label={t('Open Host Palette')}
       className="h-6 px-2 rounded flex items-center gap-1 shrink-0 text-xs text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-elevated)] border border-transparent hover:border-[var(--border-subtle)] transition-colors"
     >
       <Plus className="w-3.5 h-3.5" />
-      <span>Shell</span>
+      <span>{t('Shell')}</span>
     </button>
   );
 };
 
 export const QuickShellLayoutButtons: React.FC = () => {
+  const { t, label } = useI18n();
   const activePreset = useLayoutStore((s) => s.activeLayoutPreset);
 
   return (
     <div
       role="group"
-      aria-label="Quick Shell Layouts"
+      aria-label={t('Quick Shell Layouts')}
       className="flex items-center gap-0.5 p-0.5 rounded bg-[var(--bg-app)]/70 border border-[var(--border-subtle)]/70 shrink-0"
     >
       {PRESET_OPTIONS.map((opt) => {
@@ -79,8 +82,8 @@ export const QuickShellLayoutButtons: React.FC = () => {
             key={opt.id}
             type="button"
             data-no-drag="true"
-            title={opt.title}
-            aria-label={opt.ariaLabel}
+            title={label(opt.title)}
+            aria-label={label(opt.ariaLabel)}
             aria-pressed={active}
             onClick={(e) => {
               e.stopPropagation();
@@ -93,7 +96,7 @@ export const QuickShellLayoutButtons: React.FC = () => {
             }`}
           >
             <Icon className="w-3 h-3 shrink-0" />
-            <span className="hidden sm:inline">{opt.label}</span>
+            <span className="hidden sm:inline">{label(opt.label)}</span>
           </button>
         );
       })}
