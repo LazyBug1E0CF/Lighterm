@@ -2,15 +2,23 @@ import { emit } from '@tauri-apps/api/event';
 import { clearMocks, mockIPC } from '@tauri-apps/api/mocks';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { shellService } from '../core/shellService';
+import { shellService, useShellStore } from '../core/shellService';
 import { pluginKernel } from '../kernel/PluginKernel';
 import { layoutService } from '../layout/layoutStore';
 import { WorkspaceCanvas } from '../layout/WorkspaceCanvas';
 import { resetLightermKernelForTesting, terminalPlugin } from '../plugins';
 import type { SessionInfo } from '../types';
 
-const prompt = '按 Enter 恢复连接';
+const prompt = '连接已断开，按 Enter 重新连接';
 const enter = { key: 'Enter', code: 'Enter', keyCode: 13 };
+const output = (sessionId: string, text: string) =>
+  emit('terminal:output', { sessionId, dataBase64: btoa(text) });
+
+function visibleLines(container: HTMLElement) {
+  return Array.from(container.querySelectorAll('.xterm-rows > div'))
+    .map((row) => row.textContent?.trimEnd())
+    .filter(Boolean);
+}
 
 function sshSession(id: string): SessionInfo {
   return {
@@ -42,6 +50,17 @@ it('supports exit and Ctrl+D in the SSH preview', async () => {
   await waitFor(() => expect(screen.queryByText(prompt)).toBeNull());
   await act(() => shellService.sendTextToActiveSession('\x04'));
   expect(screen.queryByText(prompt)).toBeTruthy();
+});
+
+it('keeps the working directory through a preview SSH reconnect', async () => {
+  await shellService.quickConnectSsh('dev@example.test');
+  const { container } = render(<WorkspaceCanvas />);
+  await act(() => shellService.sendTextToActiveSession('cd /srv/logs', true));
+  await act(() => shellService.sendTextToActiveSession('\x04'));
+  fireEvent.keyDown(container.querySelector('.xterm textarea')!, enter);
+  await waitFor(() => expect(screen.queryByText(prompt)).toBeNull());
+  await act(() => shellService.sendTextToActiveSession('pwd', true));
+  await waitFor(() => expect(visibleLines(container)).toContain('/srv/logs'));
 });
 
 describe('SSH terminal reconnection', () => {
@@ -77,18 +96,111 @@ describe('SSH terminal reconnection', () => {
     expect(screen.queryByText(prompt)).toBeNull();
   });
 
-  it('shows the reconnect prompt in the SSH pane after a clean exit', async () => {
+  it('shows a temporary SSH disconnect prompt and pauses the focused cursor until reconnect', async () => {
+    connect.mockReturnValueOnce(sshSession('ssh-2'));
     const { container } = render(<WorkspaceCanvas />);
-    expect(container.querySelector('.xterm')).toBeTruthy();
+    const input = container.querySelector<HTMLTextAreaElement>('.xterm textarea')!;
+    input.focus();
+    const cursor = () => container.querySelector('.xterm-cursor');
+    await waitFor(() => expect(cursor()?.classList.contains('xterm-cursor-blink')).toBe(true));
     expect(screen.queryByText(prompt)).toBeNull();
 
     await act(() => emit('terminal:exit', { sessionId: 'ssh-1', exitCode: 0 }));
     const hint = screen.getByText(prompt);
     expect(hint.closest('[data-viewport-type="terminal.viewport"]')).toBeTruthy();
-    const input = container.querySelector<HTMLTextAreaElement>('.xterm textarea')!;
+    await waitFor(() => expect(cursor()?.classList.contains('xterm-cursor-blink')).toBe(false));
+    expect(useShellStore.getState().settings.cursorBlink).toBe(true);
     input.blur();
     fireEvent.mouseDown(hint);
     expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, enter);
+    expect(screen.queryByText(prompt)).toBeNull();
+    await waitFor(() => expect(cursor()?.classList.contains('xterm-cursor-blink')).toBe(true));
+    expect(visibleLines(container)).toEqual([]);
+  });
+
+  it('keeps a non-blinking cursor preference after a disconnect and reconnect', async () => {
+    useShellStore.setState((s) => ({ settings: { ...s.settings, cursorBlink: false } }));
+    connect.mockReturnValueOnce(sshSession('ssh-2'));
+    const { container } = render(<WorkspaceCanvas />);
+    const input = container.querySelector<HTMLTextAreaElement>('.xterm textarea')!;
+    input.focus();
+    await act(() => emit('terminal:status', { sessionId: 'ssh-1', status: 'disconnected' }));
+    // A late output chunk can request a blinking cursor even after the connection is gone.
+    await act(() => output('ssh-1', '\x1b[?12hbye'));
+    await waitFor(() => expect(visibleLines(container)).toEqual(['bye']));
+    await waitFor(() => expect(container.querySelector('.xterm-cursor-blink')).toBeNull());
+    fireEvent.keyDown(input, enter);
+    await waitFor(() => expect(close).toHaveBeenCalledWith({ sessionId: 'ssh-1' }));
+    await act(() => output('ssh-2', 'ready'));
+    await waitFor(() => expect(visibleLines(container)).toEqual(['bye', 'ready']));
+    expect(container.querySelector('.xterm-cursor')).toBeTruthy();
+    expect(container.querySelector('.xterm-cursor-blink')).toBeNull();
+  });
+
+  it('restores the last reported SSH directory on Enter without changing the saved startup command', async () => {
+    connect.mockReturnValueOnce(sshSession('ssh-2'));
+    const { container } = render(<WorkspaceCanvas />);
+    await act(() => output('ssh-1', '\x1b]7;file://example.test/home/dev\x07'));
+    await act(() => output('ssh-1', '\x1b]7;file://example.test/srv/my%20'));
+    await act(() => output('ssh-1', 'app/%E6%B5%8B%E8%AF%95\x1b\\'));
+    await act(() => emit('terminal:exit', { sessionId: 'ssh-1' }));
+    fireEvent.keyDown(container.querySelector('.xterm textarea')!, enter);
+    await waitFor(() => expect(close).toHaveBeenCalledWith({ sessionId: 'ssh-1' }));
+    expect(connect.mock.calls[1][0].hostConfig.startupCommand).toContain("cd -- '/srv/my app/测试'");
+    expect(shellService.getActiveSession()?.hostConfig?.startupCommand).toBeUndefined();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('keeps same-host sessions separate and restores a prompt received before creation finished', async () => {
+    const host = shellService.getActiveSession()!.hostConfig!;
+    connect.mockImplementationOnce(async () => {
+      await output('other', '\x1b[32mdev@box\x1b[0m:\x1b[34m~/work tree\x1b[0m$ ');
+      return sshSession('other');
+    });
+    await shellService.createSshSession({ hostConfig: host });
+    await output('ssh-1', '\x1b]1337;CurrentDir=/srv/main\x07');
+    await emit('terminal:status', { sessionId: 'other', status: 'disconnected' });
+    await emit('terminal:exit', { sessionId: 'ssh-1' });
+    connect.mockReturnValueOnce(sshSession('other-2')).mockReturnValueOnce(sshSession('ssh-2'));
+    await shellService.reconnectSshSession('other');
+    await shellService.reconnectSshSession('ssh-1');
+    expect(connect.mock.calls[2][0].hostConfig.startupCommand).toContain("\"$HOME\"/'work tree'");
+    expect(connect.mock.calls[3][0].hostConfig.startupCommand).toContain("cd -- '/srv/main'");
+    expect(host.startupCommand).toBeUndefined();
+  });
+
+  it('does not restore a directory on a different host or account after editing a host', async () => {
+    const host = shellService.getActiveSession()!.hostConfig!;
+    await output('ssh-1', '\x1b]7;file://box/srv/private\x07');
+    await emit('terminal:exit', { sessionId: 'ssh-1' });
+    const updated = { ...host, username: 'someone-else', startupCommand: 'echo ready' };
+    useShellStore.setState({ hosts: [updated] });
+    connect.mockReturnValueOnce(sshSession('ssh-2'));
+    await shellService.reconnectSshSession('ssh-1');
+    expect(connect.mock.calls[1][0].hostConfig).toEqual(updated);
+  });
+
+  it('keeps the last directory on failed retries and never accumulates restore commands', async () => {
+    const host = { ...shellService.getActiveSession()!.hostConfig!, startupCommand: 'cd /default' };
+    useShellStore.setState({ hosts: [host] });
+    await output('ssh-1', '\x1b]7;file:///srv/project\x07');
+    await emit('terminal:exit', { sessionId: 'ssh-1' });
+    connect.mockRejectedValueOnce(new Error('Network unavailable'));
+    await shellService.reconnectSshSession('ssh-1');
+    connect.mockReturnValueOnce(sshSession('ssh-2'));
+    await shellService.reconnectSshSession('ssh-1');
+    expect(connect.mock.calls[2][0].hostConfig.startupCommand).toContain("cd -- '/srv/project'");
+    expect(shellService.getActiveSession()?.hostConfig?.startupCommand).toBe('cd /default');
+
+    await output('ssh-2', '\x1b]7;file:///opt/new\x07');
+    await emit('terminal:exit', { sessionId: 'ssh-2' });
+    connect.mockReturnValueOnce(sshSession('ssh-3'));
+    await shellService.reconnectSshSession('ssh-2');
+    const command = connect.mock.calls[3][0].hostConfig.startupCommand;
+    expect(command).toContain("cd -- '/opt/new'");
+    expect(command).not.toContain('/srv/project');
+    expect(command.match(/cd \/default/g)).toHaveLength(1);
   });
 
   it('reconnects a dropped SSH shell in the same pane and routes input to the new session', async () => {
@@ -113,6 +225,7 @@ describe('SSH terminal reconnection', () => {
         rows: 40,
       }),
     );
+    expect(connect.mock.calls[1][0].hostConfig.startupCommand).toBeUndefined();
     expect(write).not.toHaveBeenCalled();
     expect(screen.queryByText(prompt)).toBeNull();
     expect(screen.queryByText('正在恢复连接…')).toBeNull();
@@ -124,6 +237,86 @@ describe('SSH terminal reconnection', () => {
     });
   });
 
+  it('keeps the old screen and appends early SSH output once on a new line', async () => {
+    connect.mockImplementationOnce(async () => {
+      await output('ssh-2', 'new login');
+      return sshSession('ssh-2');
+    });
+    const { container } = render(<WorkspaceCanvas />);
+    const input = container.querySelector('.xterm textarea')!;
+    await act(() => output('ssh-1', 'previous output'));
+    await waitFor(() => expect(visibleLines(container)).toEqual(['previous output']));
+    await act(() => emit('terminal:exit', { sessionId: 'ssh-1' }));
+    fireEvent.keyDown(input, enter);
+    await waitFor(() => expect(close).toHaveBeenCalledWith({ sessionId: 'ssh-1' }));
+    await act(() => output('ssh-2', '\r\nnew prompt'));
+    const expected = ['previous output', 'new login', 'new prompt'];
+    await waitFor(() => expect(visibleLines(container)).toEqual(expected));
+    expect(input.isConnected).toBe(true);
+
+    fireEvent.click(screen.getByLabelText('Float dev@example.test'));
+    await waitFor(() => expect(visibleLines(container)).toEqual(expected));
+  });
+
+  it('returns from an interrupted full-screen program to the previous shell history', async () => {
+    connect.mockReturnValueOnce(sshSession('ssh-2'));
+    const { container } = render(<WorkspaceCanvas />);
+    const input = container.querySelector('.xterm textarea')!;
+    await act(() =>
+      output('ssh-1', 'one\r\ntwo\r\nthree\x1b[?1049h\x1b[?1;1000h\x1b[?25l\x1b[Heditor'),
+    );
+    await waitFor(() => expect(visibleLines(container)).toEqual(['editor']));
+    await act(() => emit('terminal:status', { sessionId: 'ssh-1', status: 'disconnected' }));
+    fireEvent.keyDown(input, enter);
+    await waitFor(() => expect(close).toHaveBeenCalledWith({ sessionId: 'ssh-1' }));
+    await act(() => output('ssh-2', 'welcome'));
+    await waitFor(() => expect(visibleLines(container)).toEqual(['one', 'two', 'three', 'welcome']));
+
+    fireEvent.keyDown(input, { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38 });
+    await waitFor(() => {
+      expect(write).toHaveBeenCalledWith({ sessionId: 'ssh-2', dataBase64: btoa('\x1b[A') });
+    });
+  });
+
+  it('preserves scrollback across successive reconnects without duplicating history', async () => {
+    const { container } = render(<WorkspaceCanvas />);
+    const input = container.querySelector('.xterm textarea')!;
+    const history = Array.from({ length: 32 }, (_, i) => 'line-' + i);
+    await act(() => output('ssh-1', history.join('\r\n')));
+    await waitFor(() => expect(visibleLines(container)).toContain('line-31'));
+    expect(visibleLines(container)).not.toContain('line-0');
+    for (const [previous, next] of [
+      ['ssh-1', 'ssh-2'],
+      ['ssh-2', 'ssh-3'],
+    ]) {
+      connect.mockReturnValueOnce(sshSession(next));
+      await act(() => emit('terminal:exit', { sessionId: previous }));
+      fireEvent.keyDown(input, enter);
+      await waitFor(() => expect(close).toHaveBeenCalledWith({ sessionId: previous }));
+      await act(() => output(next, next));
+    }
+    await waitFor(() => {
+      expect(visibleLines(container).slice(-3)).toEqual(['line-31', 'ssh-2', 'ssh-3']);
+    });
+    fireEvent.keyDown(input, { key: 'PageUp', code: 'PageUp', keyCode: 33, shiftKey: true });
+    await waitFor(() => expect(visibleLines(container)[0]).toBe('line-0'));
+  });
+
+  it('restores both sessions if the pane was unmounted when the new login arrived', async () => {
+    const first = render(<WorkspaceCanvas />);
+    await act(() => output('ssh-1', 'original'));
+    await act(() => emit('terminal:exit', { sessionId: 'ssh-1' }));
+    connect.mockImplementationOnce(async () => {
+      await output('ssh-2', 'second');
+      return sshSession('ssh-2');
+    });
+    fireEvent.keyDown(first.container.querySelector('.xterm textarea')!, enter);
+    first.unmount();
+    await waitFor(() => expect(close).toHaveBeenCalledWith({ sessionId: 'ssh-1' }));
+    const { container } = render(<WorkspaceCanvas />);
+    await waitFor(() => expect(visibleLines(container)).toEqual(['original', 'second']));
+  });
+
   it('ignores duplicate exit events and Enter presses while connecting, then allows retry', async () => {
     let fail!: (reason: Error) => void;
     const pending = new Promise((_, reject) => {
@@ -133,22 +326,27 @@ describe('SSH terminal reconnection', () => {
     connect.mockReturnValueOnce(sshSession('ssh-3'));
     const { container } = render(<WorkspaceCanvas />);
     const input = container.querySelector('.xterm textarea')!;
+    await act(() => output('ssh-1', 'last output'));
     await act(() => emit('terminal:status', { sessionId: 'ssh-1', status: 'error', message: 'EOF' }));
     expect(screen.getByText(prompt)).toBeTruthy();
     fireEvent.keyDown(input, enter);
     await act(() => emit('terminal:exit', { sessionId: 'ssh-1' }));
     fireEvent.keyDown(input, enter);
-    expect(screen.getByText('正在恢复连接…')).toBeTruthy();
+    expect(screen.queryByText(prompt)).toBeNull();
+    expect(screen.queryByText('正在恢复连接…')).toBeNull();
     await act(async () => fail(new Error('Connection refused')));
     expect(connect).toHaveBeenCalledTimes(2);
     expect(screen.getByText('Connection refused')).toBeTruthy();
     expect(screen.getByText(prompt)).toBeTruthy();
     expect(close).not.toHaveBeenCalled();
+    await waitFor(() => expect(visibleLines(container)).toEqual(['last output']));
 
     fireEvent.keyDown(input, enter);
     await waitFor(() => expect(close).toHaveBeenCalledWith({ sessionId: 'ssh-1' }));
     expect(screen.queryByText(prompt)).toBeNull();
     expect(screen.queryByText('Connection refused')).toBeNull();
+    await act(() => output('ssh-3', 'back online'));
+    await waitFor(() => expect(visibleLines(container)).toEqual(['last output', 'back online']));
   });
 
   it('keeps the prompt when a replacement exits before the SSH request returns', async () => {

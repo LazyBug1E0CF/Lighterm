@@ -13,6 +13,7 @@ import {
   PictureInPicture2,
   Rows2,
   Trash2,
+  Unplug,
 } from 'lucide-react';
 import { getSshStatus, shellService, useShellStore } from '../../core/shellService';
 import { useKernel } from '../../kernel/KernelContext';
@@ -32,11 +33,15 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
   const sessionId = String(viewport.params?.sessionId ?? '');
   const settings = useShellStore((s) => s.settings);
   const sshStatus = useShellStore((s) => getSshStatus(s, sessionId));
+  const disconnected = sshStatus === 'disconnected' || sshStatus === 'error';
+  const pauseCursor = disconnected || sshStatus === 'connecting';
   const statusMsg = useShellStore((s) => s.sessionMessages[sessionId]);
   const searchSignal = useTerminalPluginStore((s) => s.searchSignal);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const disconnectRef = useRef<HTMLDivElement | null>(null);
   const termRef = useRef<Terminal | null>(null);
+  const sessionIdRef = useRef('');
   const fitAddonRef = useRef<FitAddon | null>(null);
   const searchAddonRef = useRef<SearchAddon | null>(null);
   const settingsRef = useRef(settings);
@@ -51,13 +56,13 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
   const fitSyncRef = useRef<((notifyBackend?: boolean) => void) | null>(null);
   const termService = kernel.getService<TerminalPluginService>('terminal:service');
 
-  // Mount xterm instance for this sessionId.
-  // Never closes backend session on unmount so dragging/docking/floating preserves the shell!
+  // The pane owns xterm and its scrollback. SSH reconnects only replace the I/O binding.
   useEffect(() => {
     const el = containerRef.current;
-    if (!el || !sessionId) return;
+    if (!el) return;
 
     let disposed = false;
+    let lastSentSessionId = '';
     let lastSentCols = 0;
     let lastSentRows = 0;
 
@@ -73,7 +78,7 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
         currentSettings.cursorStyle === 'bar'
           ? currentSettings.cursorStyle
           : 'bar',
-      cursorBlink: currentSettings.cursorBlink,
+      cursorBlink: currentSettings.cursorBlink && !pauseCursor,
       fontFamily: currentSettings.fontFamily,
       fontSize: currentSettings.fontSize,
       lineHeight: currentSettings.lineHeight,
@@ -150,6 +155,7 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
 
     term.attachCustomKeyEventHandler((e) => {
       if (e.type !== 'keydown') return true;
+      const sessionId = sessionIdRef.current;
       const sc = settingsRef.current.shortcuts;
 
       if (!e.isComposing && matchesShortcut(e, 'Enter')) {
@@ -170,7 +176,7 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
         void navigator.clipboard
           ?.readText()
           .then((txt) => {
-            if (txt) {
+            if (txt && sessionId === sessionIdRef.current) {
               void shellService.writeSession(sessionId, utf8ToBase64(txt));
             }
           })
@@ -201,7 +207,8 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
     });
 
     const onDataDisposable = term.onData((data) => {
-      void shellService.writeSession(sessionId, utf8ToBase64(data));
+      const sessionId = sessionIdRef.current;
+      if (sessionId) void shellService.writeSession(sessionId, utf8ToBase64(data));
     });
 
     const onSelectionDisposable = term.onSelectionChange(() => {
@@ -209,24 +216,6 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
         void navigator.clipboard?.writeText(term.getSelection());
       }
     });
-
-    const { unsubscribe, hadEarlyBuffer } = shellService.subscribeSessionOutput(
-      sessionId,
-      (b64) => {
-        try {
-          term.write(base64ToBytes(b64));
-        } catch {
-          // Ignore malformed output chunks
-        }
-      },
-    );
-
-    // Replay buffered history when remounting after drag/float/dock
-    if (!hadEarlyBuffer) {
-      for (const chunk of shellService.getReplayBytes(sessionId)) {
-        term.write(chunk);
-      }
-    }
 
     const fitAndRenderSync = (notifyBackend = true) => {
       if (disposed || !el.clientWidth || !el.clientHeight) return;
@@ -246,12 +235,17 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
           term.resize(dims.cols, dims.rows);
           flushSyncRender();
         }
+        const sessionId = sessionIdRef.current;
         if (
           notifyBackend &&
+          sessionId &&
           term.cols > 0 &&
           term.rows > 0 &&
-          (term.cols !== lastSentCols || term.rows !== lastSentRows)
+          (sessionId !== lastSentSessionId ||
+            term.cols !== lastSentCols ||
+            term.rows !== lastSentRows)
         ) {
+          lastSentSessionId = sessionId;
           lastSentCols = term.cols;
           lastSentRows = term.rows;
           void shellService.resizeSession(sessionId, term.cols, term.rows);
@@ -276,7 +270,7 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
       cancelAnimationFrame(webglRafId);
       cancelAnimationFrame(rafId);
       resizeObserver?.disconnect();
-      unsubscribe();
+      sessionIdRef.current = '';
       onDataDisposable.dispose();
       onSelectionDisposable.dispose();
       term.dispose();
@@ -285,7 +279,36 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
       searchAddonRef.current = null;
       fitSyncRef.current = null;
     };
-  }, [sessionId]);
+  }, [viewport.id]);
+
+  useEffect(() => {
+    const term = termRef.current;
+    const previousId = sessionIdRef.current;
+    sessionIdRef.current = sessionId;
+    if (!term || !sessionId) return;
+
+    const reconnecting = previousId !== '' && previousId !== sessionId;
+    if (reconnecting) fitSyncRef.current?.(true);
+    const { unsubscribe, hadEarlyBuffer } = shellService.subscribeSessionOutput(
+      sessionId,
+      (b64) => {
+        try {
+          term.write(base64ToBytes(b64));
+        } catch {
+          // Ignore malformed output chunks
+        }
+      },
+      reconnecting,
+    );
+
+    // Replay only into a fresh terminal, e.g. after moving the pane to a floating window.
+    if (!reconnecting && !hadEarlyBuffer) {
+      for (const chunk of shellService.getReplayBytes(sessionId)) {
+        term.write(chunk);
+      }
+    }
+    return unsubscribe;
+  }, [viewport.id, sessionId]);
 
   useEffect(() => {
     const term = termRef.current;
@@ -299,7 +322,6 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
       settings.cursorStyle === 'bar'
         ? settings.cursorStyle
         : 'bar';
-    term.options.cursorBlink = settings.cursorBlink;
     term.options.scrollback = settings.scrollback;
     term.options.theme = {
       ...theme.xterm,
@@ -321,6 +343,44 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
     });
     return () => cancelAnimationFrame(rafId);
   }, [settings, theme]);
+
+  useEffect(() => {
+    const term = termRef.current;
+    if (!term) return;
+    term.options.cursorBlink = settings.cursorBlink && !pauseCursor;
+    if (!pauseCursor) return;
+
+    // Buffered escape sequences can re-enable blinking after an exit or a remount.
+    const parsed = term.onWriteParsed(() => {
+      if (term.options.cursorBlink) term.options.cursorBlink = false;
+    });
+    return () => parsed.dispose();
+  }, [viewport.id, pauseCursor, settings.cursorBlink]);
+
+  useEffect(() => {
+    const term = termRef.current;
+    const notice = disconnectRef.current;
+    const host = containerRef.current;
+    const screen = term?.element?.querySelector<HTMLElement>('.xterm-screen');
+    if (!disconnected || !term || !notice || !host || !screen) return;
+
+    // Keep the notice outside scrollback. Move it next to the cursor only into blank space.
+    const positionNotice = () => {
+      const buffer = term.buffer.active;
+      let row = term.rows;
+      if (buffer.type === 'normal' && buffer.viewportY === buffer.baseY) {
+        const first = buffer.cursorY + (buffer.cursorX > 0 ? 1 : 0);
+        while (row > first && !buffer.getLine(buffer.baseY + row - 1)?.translateToString(true)) {
+          row--;
+        }
+      }
+      const top = screen.offsetTop + (row * screen.clientHeight) / term.rows;
+      notice.style.transform = row < term.rows ? `translateY(${top - host.clientHeight}px)` : '';
+    };
+    positionNotice();
+    const render = term.onRender(positionNotice);
+    return () => render.dispose();
+  }, [viewport.id, disconnected]);
 
   useEffect(() => {
     if (isActive && sessionId) {
@@ -361,7 +421,7 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
 
   const handlePaste = async () => {
     const text = await navigator.clipboard?.readText().catch(() => '');
-    if (text && sessionId) {
+    if (text && sessionId && sessionId === sessionIdRef.current) {
       await shellService.writeSession(sessionId, utf8ToBase64(text));
     }
   };
@@ -437,16 +497,19 @@ export const TerminalViewport: React.FC<ViewportComponentProps> = ({
       {/* Terminal Canvas Host */}
       <div ref={containerRef} className="flex-1 min-h-0 min-w-0 overflow-hidden" />
 
-      {sshStatus && sshStatus !== 'connected' && (
+      {disconnected && (
         <div
+          ref={disconnectRef}
           role="status"
           onMouseDown={(event) => {
             event.preventDefault();
             termRef.current?.focus();
           }}
-          className="shrink-0 border-t border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 py-2 text-center text-sm text-[var(--accent)]"
+          className="relative z-10 ml-4 mr-1 mb-1 flex shrink-0 self-start items-center gap-1 rounded bg-[var(--danger)]/10 px-1.5 py-0.5 text-sm font-semibold select-none"
+          style={{ color: theme.isDark ? '#ff8999' : '#b91c1c' }}
         >
-          {sshStatus === 'connecting' ? '正在恢复连接…' : '按 Enter 恢复连接'}
+          <Unplug aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+          <span className="text-balance">连接已断开，按 Enter 重新连接</span>
         </div>
       )}
 

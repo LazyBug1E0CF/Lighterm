@@ -12,6 +12,7 @@ import type {
 } from '../types';
 import { base64ToBytes, utf8ToBase64 } from '../utils/base64';
 import { DEFAULT_SHORTCUTS } from '../utils/shortcuts';
+import { SshDirectoryTracker, withLoginDirectory } from '../utils/sshDirectory';
 import {
   hasBackendRuntime,
   invokeBackend,
@@ -30,6 +31,11 @@ const LS_SETTINGS = 'lighterm:settings';
 const MAX_RECENT_HOSTS = 20;
 const MAX_HISTORY_BYTES = 256 * 1024;
 const MAX_EARLY_CHUNKS = 256;
+
+// Cancel incomplete escapes, save the active cursor before leaving the alternate screen,
+// then disable mouse tracking and soft-reset terminal modes without erasing scrollback.
+const SSH_RECONNECT = '\x18\x1b[?1048h\x1b[?1049l\x1b[?1000;1006l\x1b[!p\r\n';
+const SSH_RECONNECT_BASE64 = utf8ToBase64(SSH_RECONNECT);
 
 export function getFallbackLocalShells(): LocalShellProfile[] {
   const nav = typeof navigator !== 'undefined' ? navigator : undefined;
@@ -383,12 +389,19 @@ interface MockSession {
   prompt: string;
 }
 
+interface OutputHistory {
+  chunks: string[];
+  totalBytes: number;
+  inherited?: boolean;
+}
+
 const mockSessions = new Map<string, MockSession>();
 const reconnectingSshSessions = new Set<string>();
+const sshDirectories = new Map<string, SshDirectoryTracker>();
 const outputSubscribers = new Map<string, Set<OutputSubscriber>>();
 const earlyOutputBuffer = new Map<string, string[]>();
 const everMountedSessions = new Set<string>();
-const historyChunks = new Map<string, { chunks: string[]; totalBytes: number }>();
+const historyChunks = new Map<string, OutputHistory>();
 
 const sessionCreatedListeners = new Set<SessionCreatedListener>();
 const sessionClosedListeners = new Set<SessionClosedListener>();
@@ -418,7 +431,10 @@ function appendHistoryChunk(sessionId: string, dataBase64: string, byteLen: numb
   }
   entry.chunks.push(dataBase64);
   entry.totalBytes += byteLen;
+  trimHistory(entry);
+}
 
+function trimHistory(entry: OutputHistory): void {
   while (entry.totalBytes > MAX_HISTORY_BYTES && entry.chunks.length > 1) {
     const removed = entry.chunks.shift();
     if (removed) {
@@ -431,6 +447,23 @@ function appendHistoryChunk(sessionId: string, dataBase64: string, byteLen: numb
   }
 }
 
+// Transfer only the bounded replay buffer. The live terminal already has the old output.
+function inheritSshHistory(previousId: string, sessionId: string): void {
+  const previous = historyChunks.get(previousId);
+  if (!previous) return;
+  const incoming = historyChunks.get(sessionId);
+  historyChunks.delete(previousId);
+  previous.inherited = true;
+  previous.chunks.push(SSH_RECONNECT_BASE64);
+  previous.totalBytes += SSH_RECONNECT.length;
+  if (incoming) {
+    previous.chunks = previous.chunks.concat(incoming.chunks);
+    previous.totalBytes += incoming.totalBytes;
+  }
+  trimHistory(previous);
+  historyChunks.set(sessionId, previous);
+}
+
 function dispatchOutput(sessionId: string, dataBase64: string): void {
   let bytes: Uint8Array;
   try {
@@ -440,6 +473,7 @@ function dispatchOutput(sessionId: string, dataBase64: string): void {
   }
 
   appendHistoryChunk(sessionId, dataBase64, bytes.length);
+  sshDirectories.get(sessionId)?.feed(bytes);
 
   sessionOutputListeners.forEach((cb) => cb(sessionId, bytes));
 
@@ -525,6 +559,22 @@ async function ensureTauriListeners(): Promise<void> {
   return tauriListenersPromise;
 }
 
+function mockSshLocation(host: HostConfig | undefined, path = '~', current = '/') {
+  const user = host?.username ?? 'deploy';
+  const home = `/home/${user}`;
+  const dest = path.replace(/^~(?=\/|$)/, () => home);
+  const parts: string[] = [];
+  for (const part of (dest.startsWith('/') ? dest : current + '/' + dest).split('/')) {
+    if (part === '..') parts.pop();
+    else if (part && part !== '.') parts.push(part);
+  }
+  const cwd = '/' + parts.join('/');
+  const label = cwd === home || cwd.startsWith(home + '/') ? '~' + cwd.slice(home.length) : cwd;
+  const report = `\x1b]7;file://${encodeURI(cwd)}\x07`;
+  const prompt = `${report}\x1b[32m${user}@${host?.host ?? 'remote'}\x1b[0m:\x1b[34m${label}\x1b[0m$ `;
+  return { cwd, prompt };
+}
+
 function handleMockCommand(session: MockSession, rawCmd: string): void {
   const cmd = rawCmd.trim();
   const emit = (txt: string) => dispatchOutput(session.info.id, utf8ToBase64(txt));
@@ -535,6 +585,13 @@ function handleMockCommand(session: MockSession, rawCmd: string): void {
   }
 
   let out = '';
+  if (session.info.kind === 'ssh' && (cmd === 'cd' || cmd.startsWith('cd '))) {
+    const host = useShellStore.getState().sessions[session.info.id]?.hostConfig;
+    const path = cmd.slice(2).trim().replace(/^(['"])(.*)\1$/, '$2') || '~';
+    Object.assign(session, mockSshLocation(host, path, session.cwd));
+    emit(`\r\n${session.prompt}`);
+    return;
+  }
   if (cmd === 'help') {
     out =
       'Lighterm Demo Shell Commands: help, pwd, ls, whoami, uname -a, clear\r\n' +
@@ -712,11 +769,26 @@ export class ShellService {
         resolvedHost = useShellStore.getState().hosts.find((h) => h.id === params.hostId);
       }
 
+      // Never send a previous login's path to an edited host or a different account.
+      const previousHost = previousId ? this.getSession(previousId)?.hostConfig : undefined;
+      const directory =
+        previousId &&
+        previousHost &&
+        resolvedHost &&
+        previousHost.host === resolvedHost.host &&
+        previousHost.port === resolvedHost.port &&
+        previousHost.username === resolvedHost.username
+          ? sshDirectories.get(previousId)?.directory
+          : undefined;
+
       if (hasBackendRuntime()) {
         await ensureTauriListeners();
         info = await invokeBackend<SessionInfo>('terminal_create_ssh', {
           hostId: params.hostId,
-          hostConfig: params.hostConfig,
+          hostConfig:
+            directory && resolvedHost
+              ? withLoginDirectory(resolvedHost, directory)
+              : params.hostConfig,
           cols,
           rows,
         });
@@ -747,6 +819,19 @@ export class ShellService {
       if (earlyStatus === 'disconnected' || earlyStatus === 'error') {
         info = { ...info, status: earlyStatus };
       }
+      if (resolvedHost) {
+        const tracker = new SshDirectoryTracker(resolvedHost.username, directory);
+        // The server may send its first prompt before terminal_create_ssh resolves.
+        for (const chunk of earlyOutputBuffer.get(info.id) ?? []) {
+          try {
+            tracker.feed(base64ToBytes(chunk));
+          } catch {
+            // Ignore malformed terminal output.
+          }
+        }
+        sshDirectories.set(info.id, tracker);
+      }
+      if (previousId) inheritSshHistory(previousId, info.id);
       const record: ShellSessionRecord = {
         info,
         hostId: resolvedHost?.id ?? params.hostId,
@@ -780,8 +865,8 @@ export class ShellService {
       if (!hasBackendRuntime()) {
         const user = resolvedHost?.username ?? 'deploy';
         const hostLabel = resolvedHost?.host ?? 'remote';
-        const prompt = `\x1b[32m${user}@${hostLabel}\x1b[0m:\x1b[34m~\x1b[0m$ `;
-        mockSessions.set(info.id, { info, lineBuffer: '', cwd: `/home/${user}`, prompt });
+        const { cwd, prompt } = mockSshLocation(resolvedHost, directory);
+        mockSessions.set(info.id, { info, lineBuffer: '', cwd, prompt });
         dispatchStatus(info.id, 'connected');
         dispatchOutput(
           info.id,
@@ -914,6 +999,7 @@ export class ShellService {
 
   async closeSession(sessionId: string): Promise<void> {
     reconnectingSshSessions.delete(sessionId);
+    sshDirectories.delete(sessionId);
     earlyOutputBuffer.delete(sessionId);
     historyChunks.delete(sessionId);
     everMountedSessions.delete(sessionId);
@@ -1004,6 +1090,7 @@ export class ShellService {
   subscribeSessionOutput(
     sessionId: string,
     cb: OutputSubscriber,
+    reuseScreen = false,
   ): { unsubscribe: () => void; hadEarlyBuffer: boolean } {
     let subs = outputSubscribers.get(sessionId);
     if (!subs) {
@@ -1015,13 +1102,18 @@ export class ShellService {
     const firstMount = !everMountedSessions.has(sessionId);
     everMountedSessions.add(sessionId);
 
+    const inherited = historyChunks.get(sessionId)?.inherited;
+    if (reuseScreen && inherited) cb(SSH_RECONNECT_BASE64);
     const buffered = earlyOutputBuffer.get(sessionId);
     let hadEarlyBuffer = false;
     if (firstMount && buffered && buffered.length > 0) {
-      hadEarlyBuffer = true;
       earlyOutputBuffer.delete(sessionId);
-      for (const chunk of buffered) {
-        cb(chunk);
+      // A new pane mounted during reconnect needs the complete replay, including prior output.
+      if (reuseScreen || !inherited) {
+        hadEarlyBuffer = true;
+        for (const chunk of buffered) {
+          cb(chunk);
+        }
       }
     }
 
@@ -1441,6 +1533,7 @@ export class ShellService {
     initPromise = null;
     mockSessions.clear();
     reconnectingSshSessions.clear();
+    sshDirectories.clear();
     outputSubscribers.clear();
     earlyOutputBuffer.clear();
     everMountedSessions.clear();
